@@ -1,0 +1,641 @@
+import Foundation
+import GrainyCamera
+import GrainyCore
+import GrainyStorage
+import GrainyUI
+import SwiftUI
+
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Primary camera-first screen hosting the GPU Metal viewfinder, permission flow,
+/// tactile darkroom controls, exposure dial, quick camera switcher, and real full-res capture.
+struct CameraScreen: View {
+    @Bindable var viewModel: CameraViewModel
+    let calibrationViewModel: CalibrationViewModel
+    let filmRollViewModel: FilmRollViewModel
+    let photoVault: any PhotoVaultServicing
+    let settingsStore: AppSettingsStore
+    let onOpenGallery: () -> Void
+    let onOpenGalleryRolls: () -> Void
+    let makeLabViewModel: () -> CameraLabViewModel
+
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var inspectedRoll: FilmRoll? = nil
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topControlBar
+                .padding(.horizontal, GrainySpacing.md)
+                .padding(.top, GrainySpacing.xs)
+                .padding(.bottom, GrainySpacing.sm)
+
+            viewfinderSection
+                .padding(.horizontal, GrainySpacing.sm)
+
+            if viewModel.isExposureDialVisible {
+                MechanicalDialSlider(
+                    title: "Exposure Bias",
+                    value: Binding(
+                        get: { viewModel.exposureBiasEV },
+                        set: { viewModel.applyExposureBias($0) }
+                    ),
+                    range: Double(viewModel.capabilities.minExposureBias)...Double(viewModel.capabilities.maxExposureBias),
+                    step: 0.1,
+                    defaultValue: Double(viewModel.activeCamera.toneResponse.exposureEV),
+                    unitSuffix: "EV",
+                    isDark: true,
+                    hapticsEnabled: settingsStore.settings.shutterHapticsEnabled
+                )
+                .padding(.horizontal, GrainySpacing.lg)
+                .padding(.vertical, GrainySpacing.sm)
+                .background(GrainyColors.charcoalElevated)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(GrainyColors.hairlineDark).frame(height: 0.5)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if let notice = viewModel.statusNotice {
+                noticeBanner(notice)
+                    .padding(.horizontal, GrainySpacing.md)
+                    .padding(.top, GrainySpacing.xs)
+            }
+
+            bottomShutterDeck
+                .padding(.horizontal, GrainySpacing.lg)
+                .padding(.top, GrainySpacing.md)
+                .padding(.bottom, GrainySpacing.md)
+        }
+        .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+        .task {
+            await viewModel.onCameraAppear()
+        }
+        .onDisappear {
+            Task {
+                await viewModel.onCameraDisappear()
+            }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            Task {
+                await viewModel.handleSceneActiveChange(newPhase == .active)
+            }
+        }
+        .sheet(isPresented: $viewModel.isCameraSwitcherPresented) {
+            QuickCameraSwitcherSheet(
+                viewModel: viewModel,
+                calibrationViewModel: calibrationViewModel,
+                hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                onOpenCalibrationMatrix: {
+                    viewModel.isCameraSwitcherPresented = false
+                    viewModel.isCalibrationMatrixPresented = true
+                },
+                onOpenCameraSpecs: {
+                    viewModel.isCameraSwitcherPresented = false
+                    viewModel.isCameraSpecsPresented = true
+                },
+                onOpenCameraLab: {
+                    viewModel.isCameraSwitcherPresented = false
+                    viewModel.isCameraLabPresented = true
+                }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $viewModel.isCameraSpecsPresented) {
+            CameraSpecsSheet(
+                profile: viewModel.activeCamera,
+                onOpenCalibrationMatrix: {
+                    viewModel.isCameraSpecsPresented = false
+                    viewModel.isCalibrationMatrixPresented = true
+                }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $viewModel.isCalibrationMatrixPresented) {
+            CameraCalibrationMatrixView(
+                viewModel: calibrationViewModel,
+                activeCameraID: viewModel.activeCamera.id,
+                onSelectCamera: { profile in
+                    GrainyHaptics.cameraSwitch(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.selectCamera(profile)
+                }
+            )
+        }
+        .fullScreenCover(isPresented: $viewModel.isCameraLabPresented, onDismiss: {
+            viewModel.refreshSavedRecipes()
+        }) {
+            CameraLabScreen(
+                viewModel: makeLabViewModel(),
+                hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                onUseRecipeInCamera: { recipe in
+                    viewModel.selectCustomRecipe(recipe)
+                },
+                onPhotoReRendered: nil
+            )
+        }
+        .sheet(isPresented: $viewModel.isFilmRollSheetPresented) {
+            FilmRollLoadSheet(
+                viewModel: filmRollViewModel,
+                activeRoll: viewModel.activeFilmRoll,
+                hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                onRollLoaded: { loadedRoll in
+                    viewModel.loadFilmRoll(loadedRoll)
+                },
+                onUnloadActiveRoll: {
+                    viewModel.unloadActiveRollFromViewfinder()
+                },
+                onOpenRollDetail: { roll in
+                    inspectedRoll = roll
+                }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: Binding(
+            get: { viewModel.completedRollReadyToDevelop ?? inspectedRoll },
+            set: { newVal in
+                if newVal == nil {
+                    viewModel.completedRollReadyToDevelop = nil
+                    inspectedRoll = nil
+                }
+            }
+        )) { roll in
+            NavigationStack {
+                FilmRollDetailScreen(
+                    viewModel: filmRollViewModel,
+                    initialRoll: roll,
+                    photoVault: photoVault,
+                    hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                    onReturnToCamera: {
+                        viewModel.completedRollReadyToDevelop = nil
+                        inspectedRoll = nil
+                    },
+                    onOpenPhoto: { _, _ in
+                        viewModel.completedRollReadyToDevelop = nil
+                        inspectedRoll = nil
+                        onOpenGalleryRolls()
+                    }
+                )
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") {
+                            viewModel.completedRollReadyToDevelop = nil
+                            inspectedRoll = nil
+                        }
+                        .foregroundStyle(GrainyColors.meterAmber)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var viewfinderSection: some View {
+        switch viewModel.authorizationStatus {
+        case .notDetermined:
+            permissionPrimerCard
+        case .denied, .restricted:
+            permissionDeniedCard
+        case .authorized:
+            CameraViewfinderSurface(
+                frameStore: viewModel.liveFrameStore,
+                sessionState: viewModel.sessionState,
+                activeCamera: viewModel.activeCamera,
+                aspectRatio: viewModel.aspectRatio,
+                flashMode: viewModel.flashMode,
+                dateStampStyle: viewModel.dateStampStyle,
+                currentZoomFactor: viewModel.currentZoomFactor,
+                minZoomFactor: viewModel.capabilities.minZoomFactor,
+                maxZoomFactor: viewModel.capabilities.maxZoomFactor,
+                showFramelines: settingsStore.settings.showFramelines,
+                shutterAnimationID: viewModel.shutterAnimationID,
+                useFlashStrobeOnShutter: viewModel.flashMode == .on && viewModel.capabilities.isFlashSupported,
+                countdownRemaining: viewModel.countdownRemaining,
+                onFocusTap: { normalizedPoint in
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.focusAndExpose(at: normalizedPoint)
+                },
+                onZoomChanged: { targetZoom in
+                    viewModel.updatePinchZoom(targetZoom)
+                },
+                onCancelCountdown: {
+                    viewModel.cancelCountdown()
+                }
+            )
+        }
+    }
+
+    private var permissionPrimerCard: some View {
+        VStack(spacing: GrainySpacing.md) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(GrainyColors.meterAmber)
+                .frame(width: 32, height: 3)
+
+            Text("OPEN THE SHUTTER")
+                .font(GrainyTypography.sectionKicker)
+                .tracking(1.4)
+                .foregroundStyle(GrainyColors.etchedSilver)
+
+            Text("Camera Access Required")
+                .font(GrainyTypography.editorialTitle)
+                .foregroundStyle(GrainyColors.ivoryPrimary)
+
+            Text("GRAINY uses your iPhone camera sensor to stream real-time film simulations through Metal and save full-resolution photographs.")
+                .font(GrainyTypography.uiBody)
+                .foregroundStyle(GrainyColors.etchedSilver)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, GrainySpacing.md)
+
+            Button {
+                Task { await viewModel.requestCameraPermission() }
+            } label: {
+                Text("ALLOW CAMERA ACCESS")
+                    .font(GrainyTypography.cameraPlate)
+                    .tracking(1.1)
+                    .foregroundStyle(GrainyColors.charcoalPrimary)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .background(GrainyColors.ivoryPrimary)
+                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+        }
+        .padding(GrainySpacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(GrainyColors.charcoalElevated)
+        .overlay(
+            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+    }
+
+    private var permissionDeniedCard: some View {
+        VStack(spacing: GrainySpacing.md) {
+            Image(systemName: "camera.fill")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(GrainyColors.etchedSilver)
+
+            Text("Camera Permission Disabled")
+                .font(GrainyTypography.editorialHeadline)
+                .foregroundStyle(GrainyColors.ivoryPrimary)
+
+            Text("Enable Camera access for GRAINY in iOS Settings to shoot live photos. You can still review your archive in Gallery.")
+                .font(GrainyTypography.uiCaption)
+                .foregroundStyle(GrainyColors.etchedSilver)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, GrainySpacing.md)
+
+            HStack(spacing: 12) {
+                Button {
+                    #if canImport(UIKit)
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        openURL(url)
+                    }
+                    #endif
+                } label: {
+                    Text("OPEN SETTINGS")
+                        .font(GrainyTypography.cameraPlate)
+                        .tracking(1.0)
+                        .foregroundStyle(GrainyColors.charcoalPrimary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(GrainyColors.ivoryPrimary)
+                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onOpenGallery) {
+                    Text("GALLERY")
+                        .font(GrainyTypography.instrumentSmall)
+                        .tracking(1.0)
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
+                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(GrainySpacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(GrainyColors.charcoalElevated)
+        .overlay(
+            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+    }
+
+    private var topControlBar: some View {
+        HStack(spacing: 12) {
+            hudPillButton(
+                icon: viewModel.flashMode.symbolName,
+                label: viewModel.flashMode.displayLabel,
+                isActive: viewModel.flashMode == .on
+            ) {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                viewModel.cycleFlashMode()
+            }
+            .opacity(viewModel.selectedLens == .front ? 0.45 : 1.0)
+
+            hudPillButton(
+                icon: nil,
+                label: viewModel.aspectRatio.displayLabel,
+                isActive: false
+            ) {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewModel.cycleAspectRatio()
+                }
+            }
+
+            hudPillButton(
+                icon: "timer",
+                label: viewModel.timerDuration.displayLabel,
+                isActive: viewModel.timerDuration != .off
+            ) {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                viewModel.cycleTimer()
+            }
+
+            hudPillButton(
+                icon: "calendar",
+                label: viewModel.dateStampStyle.displayLabel,
+                isActive: viewModel.dateStampStyle != .none
+            ) {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                viewModel.cycleDateStampStyle()
+            }
+
+            Spacer()
+
+            hudPillButton(
+                icon: "plusminus",
+                label: String(format: "%+.1f", viewModel.exposureBiasEV),
+                isActive: viewModel.isExposureDialVisible || abs(viewModel.exposureBiasEV) > 0.05
+            ) {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    viewModel.isExposureDialVisible.toggle()
+                }
+            }
+
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                viewModel.isCameraLabPresented = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(viewModel.activeRecipe != nil ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
+                    .frame(width: 32, height: 32)
+                    .background(GrainyColors.charcoalElevated)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                            .strokeBorder(viewModel.activeRecipe != nil ? GrainyColors.meterAmber.opacity(0.6) : GrainyColors.hairlineDark, lineWidth: 0.75)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open Camera Lab recipe studio")
+        }
+    }
+
+    private var bottomShutterDeck: some View {
+        VStack(spacing: GrainySpacing.md) {
+            HStack(spacing: 10) {
+                Button {
+                    GrainyHaptics.cameraSwitch(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.isCameraSwitcherPresented = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(GrainyColors.fromHex(viewModel.activeCamera.experience.accentHex))
+                            .frame(width: 8, height: 8)
+
+                        Text(viewModel.activeCamera.displayName)
+                            .font(GrainyTypography.cameraPlate)
+                            .tracking(1.1)
+                            .foregroundStyle(GrainyColors.ivoryPrimary)
+
+                        Text(viewModel.activeRecipe?.name.uppercased() ?? viewModel.activeCamera.experience.filmStockCode)
+                            .font(GrainyTypography.instrumentSmall)
+                            .foregroundStyle(viewModel.activeRecipe != nil ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                            .lineLimit(1)
+
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(GrainyColors.etchedSilver)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(GrainyColors.charcoalElevated)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
+                            .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Switch virtual camera, current \(viewModel.activeCamera.displayName)")
+
+                Spacer()
+
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.isFilmRollSheetPresented = true
+                } label: {
+                    if let roll = viewModel.activeFilmRoll {
+                        FilmCounterBadge(
+                            captured: roll.capturedCount,
+                            capacity: roll.capacity.rawValue,
+                            isBlindMode: roll.isBlindMode
+                        )
+                    } else {
+                        HStack(spacing: 4) {
+                            Image(systemName: "film")
+                                .font(.system(size: 11))
+                            Text("ROLL")
+                                .font(GrainyTypography.instrumentSmall)
+                        }
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(GrainyColors.charcoalElevated)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(viewModel.activeFilmRoll != nil ? "Active film roll status" : "Load virtual film roll")
+
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.cycleRearLens()
+                } label: {
+                    Text(viewModel.formattedZoomLabel)
+                        .font(GrainyTypography.instrumentReadout)
+                        .monospacedDigit()
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                        .frame(minWidth: 48, minHeight: 32)
+                        .padding(.horizontal, 6)
+                        .background(GrainyColors.charcoalElevated)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Switch focal length, current \(viewModel.formattedZoomLabel)")
+            }
+
+            HStack {
+                filmstripGalleryButton
+
+                Spacer()
+
+                TactileShutterButton(
+                    shutterStyle: viewModel.activeCamera.experience.shutterStyle,
+                    isEnabled: !viewModel.isCapturing,
+                    hapticsEnabled: settingsStore.settings.shutterHapticsEnabled
+                ) {
+                    let haptics = settingsStore.settings.shutterHapticsEnabled
+                    viewModel.handleShutterTap {
+                        GrainyHaptics.dialTick(enabled: haptics)
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.toggleFrontRearCamera()
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath.camera")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                        .frame(width: 48, height: 48)
+                        .background(GrainyColors.charcoalElevated)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                        )
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Flip front or rear camera")
+            }
+        }
+    }
+
+    private var filmstripGalleryButton: some View {
+        Button {
+            GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+            onOpenGallery()
+        } label: {
+            ZStack {
+                GrainyColors.charcoalElevated
+
+                #if canImport(UIKit)
+                if viewModel.isFilmstripSealedByBlindRoll {
+                    VStack(spacing: 2) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(GrainyColors.safelightCrimson)
+                        Text("SEALED")
+                            .font(.system(size: 7, weight: .bold, design: .monospaced))
+                            .foregroundStyle(GrainyColors.etchedSilver)
+                    }
+                } else if let thumbData = viewModel.lastCapturedThumbnailData,
+                          let uiImage = UIImage(data: thumbData) {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "photo.stack")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                }
+                #else
+                Image(systemName: "photo.stack")
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(GrainyColors.ivoryPrimary)
+                #endif
+            }
+            .frame(width: 48, height: 48)
+            .clipped()
+            .overlay(
+                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open Gallery")
+    }
+
+    private func hudPillButton(icon: String?, label: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .medium))
+                }
+                Text(label)
+                    .font(GrainyTypography.instrumentSmall)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(isActive ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(GrainyColors.charcoalElevated)
+            .overlay(
+                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                    .strokeBorder(isActive ? GrainyColors.meterAmber.opacity(0.6) : GrainyColors.hairlineDark, lineWidth: 0.75)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func noticeBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(message)
+                .font(GrainyTypography.uiCaption)
+                .foregroundStyle(GrainyColors.ivoryPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 4)
+
+            Button {
+                viewModel.dismissNotice()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(GrainyColors.etchedSilver)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss notice")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(GrainyColors.anodizedMetal)
+        .overlay(
+            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
+                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+    }
+}

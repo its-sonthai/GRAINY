@@ -1,0 +1,137 @@
+import CoreImage
+import GrainyCore
+import Metal
+import MetalKit
+import OSLog
+import SwiftUI
+
+#if canImport(UIKit)
+import UIKit
+
+/// GPU-backed Metal viewfinder streaming CVPixelBuffers through an Extended Linear Display P3 CIContext.
+/// Configured with zero intermediate caching and asynchronous command submission for smooth 60fps preview.
+public struct MetalCameraPreviewView: UIViewRepresentable {
+    private let frameStore: LiveFrameStore
+
+    public init(frameStore: LiveFrameStore) {
+        self.frameStore = frameStore
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(frameStore: frameStore)
+    }
+
+    public func makeUIView(context: Context) -> MTKView {
+        let view = MTKView()
+        view.device = context.coordinator.device
+        view.delegate = context.coordinator
+        view.framebufferOnly = false
+        view.colorPixelFormat = .bgra8Unorm
+        view.enableSetNeedsDisplay = false
+        view.isPaused = false
+        view.preferredFramesPerSecond = 60
+        view.clearColor = MTLClearColor(red: 0.078, green: 0.075, blue: 0.071, alpha: 1.0)
+        view.contentMode = .scaleAspectFill
+        view.clipsToBounds = true
+        return view
+    }
+
+    public func updateUIView(_ uiView: MTKView, context: Context) {
+        // Live frames arrive via frameStore; no view reconstruction needed on HUD state changes.
+    }
+
+    @MainActor
+    public final class Coordinator: NSObject, MTKViewDelegate {
+        let device: (any MTLDevice)?
+        private let commandQueue: (any MTLCommandQueue)?
+        private let ciContext: CIContext?
+        private let displayP3ColorSpace: CGColorSpace
+        private let frameStore: LiveFrameStore
+        private var lastRenderedGeneration: UInt64 = 0
+
+        init(frameStore: LiveFrameStore) {
+            self.frameStore = frameStore
+            let metalDevice = MTLCreateSystemDefaultDevice()
+            self.device = metalDevice
+            let queue = metalDevice?.makeCommandQueue()
+            self.commandQueue = queue
+            self.displayP3ColorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+
+            if let queue {
+                let linearP3 = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
+                    ?? CGColorSpaceCreateDeviceRGB()
+                self.ciContext = CIContext(
+                    mtlCommandQueue: queue,
+                    options: [
+                        .workingColorSpace: linearP3,
+                        .workingFormat: CIFormat.RGBAh,
+                        .cacheIntermediates: false
+                    ]
+                )
+            } else {
+                self.ciContext = nil
+            }
+            super.init()
+        }
+
+        public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+            lastRenderedGeneration = 0
+        }
+
+        public func draw(in view: MTKView) {
+            let snap = frameStore.snapshot()
+            guard let frame = snap.frame,
+                  snap.generation != lastRenderedGeneration,
+                  let commandQueue,
+                  let ciContext,
+                  view.drawableSize.width > 0,
+                  view.drawableSize.height > 0,
+                  let drawable = view.currentDrawable,
+                  let commandBuffer = commandQueue.makeCommandBuffer() else {
+                return
+            }
+
+            var ciImage = CIImage(cvPixelBuffer: frame.buffer)
+            if let profile = snap.activeProfile {
+                ciImage = snap.filter.renderLiveFrame(ciImage, profile: profile, recipe: snap.activeRecipe)
+            }
+
+            let drawableSize = view.drawableSize
+            let extent = ciImage.extent
+            guard extent.width > 0, extent.height > 0 else { return }
+
+            let scale = max(drawableSize.width / extent.width, drawableSize.height / extent.height)
+            let scaledWidth = extent.width * scale
+            let scaledHeight = extent.height * scale
+            let dx = (drawableSize.width - scaledWidth) * 0.5 - extent.origin.x * scale
+            let dy = (drawableSize.height - scaledHeight) * 0.5 - extent.origin.y * scale
+
+            let transform = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale)
+            let bounds = CGRect(origin: .zero, size: drawableSize)
+            let renderedImage = ciImage
+                .transformed(by: transform)
+                .cropped(to: bounds)
+
+            let destination = CIRenderDestination(
+                mtlTexture: drawable.texture,
+                commandBuffer: commandBuffer
+            )
+            destination.colorSpace = displayP3ColorSpace
+
+            do {
+                try ciContext.startTask(
+                    toRender: renderedImage,
+                    from: bounds,
+                    to: destination,
+                    at: .zero
+                )
+                commandBuffer.present(drawable)
+                commandBuffer.commit()
+                lastRenderedGeneration = snap.generation
+            } catch {
+                AppLogger.imaging.error("Metal preview render failed: \(error.localizedDescription)")
+            }
+        }
+    }
+}
+#endif

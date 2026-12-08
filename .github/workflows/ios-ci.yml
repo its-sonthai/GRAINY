@@ -1,0 +1,39 @@
+name: iOS Build & Unit Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Test (Xcode 16 / iOS Simulator)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer || sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build & Run Unit Tests
+        run: |
+          SIM_ID=$(xcrun simctl list devices available iPhone --json | python3 -c "import sys, json; devs = [d for r in json.load(sys.stdin)['devices'].values() for d in r if d.get('isAvailable')]; print(devs[-1]['udid'])")
+          echo "Using Simulator UDID: $SIM_ID"
+          xcodebuild test \
+            -project GRAINY.xcodeproj \
+            -scheme GRAINY \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            CODE_SIGNING_ALLOWED=NO

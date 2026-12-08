@@ -1,0 +1,17 @@
+// Base.xcconfig — Shared build settings for GRAINY
+
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+CLANG_ENABLE_MODULES = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+DEAD_CODE_STRIPPING = YES
+ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO
+
+// Default empty secret placeholders so builds succeed cleanly without Secrets.xcconfig.
+GRAINY_SUPABASE_URL =
+GRAINY_SUPABASE_ANON_KEY =
+GRAINY_REVENUECAT_PUBLIC_KEY =
+
+// Optional local secrets file (untracked in git). Copy Secrets.xcconfig.template to Secrets.xcconfig on macOS.
+#include? "Secrets.xcconfig"

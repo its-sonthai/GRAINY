@@ -1,0 +1,394 @@
+import Foundation
+
+public enum CameraAuthorizationStatus: String, Sendable {
+    case notDetermined
+    case authorized
+    case denied
+    case restricted
+}
+
+public struct UserAccountSummary: Codable, Hashable, Sendable {
+    public let userID: String
+    public let displayName: String?
+    public let email: String?
+    public let isAnonymous: Bool
+
+    public init(
+        userID: String,
+        displayName: String? = nil,
+        email: String? = nil,
+        isAnonymous: Bool
+    ) {
+        self.userID = userID
+        self.displayName = displayName
+        self.email = email
+        self.isAnonymous = isAnonymous
+    }
+
+    public static let guest = UserAccountSummary(
+        userID: "local-guest",
+        displayName: nil,
+        email: nil,
+        isAnonymous: true
+    )
+}
+
+/// Supplies built-in and remote camera profiles & editorial stories.
+public protocol CameraCatalogServicing: Sendable {
+    func allProfiles() -> [CameraProfile]
+    func profiles(in category: CameraCategory) -> [CameraProfile]
+    func profile(for id: String) -> CameraProfile?
+    func defaultProfile() -> CameraProfile
+    func featuredStories() -> [EditorialStory]
+}
+
+/// Phase 2+ AVFoundation camera session boundary.
+public protocol CameraCaptureServicing: Sendable {
+    func authorizationStatus() async -> CameraAuthorizationStatus
+    func requestAuthorization() async -> Bool
+    func startSession() async throws -> CameraCapabilities
+    func stopSession() async
+    func selectLens(_ lens: CameraLensChoice) async throws -> CameraCapabilities
+    func setZoomFactor(_ displayFactor: Double) async throws -> Double
+    func setExposureBias(_ ev: Float) async throws
+    func focusAndExpose(at normalizedPoint: NormalizedPoint) async throws
+    func updateActiveProfile(_ profile: CameraProfile) async
+    func updateActiveRecipe(_ recipe: CameraRecipe?) async
+    func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload
+}
+
+/// Phase 3+ Core Image & Metal GPU rendering engine boundary.
+public protocol ImageSimulationServicing: Sendable {
+    var isEngineReady: Bool { get }
+    func renderFinalPhoto(
+        from original: CapturedPhotoPayload,
+        profile: CameraProfile,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle?
+    ) async throws -> CapturedPhotoPayload
+}
+
+public extension ImageSimulationServicing {
+    func renderFinalPhoto(
+        from original: CapturedPhotoPayload,
+        profile: CameraProfile,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset
+    ) async throws -> CapturedPhotoPayload {
+        try await renderFinalPhoto(
+            from: original,
+            profile: profile,
+            recipe: recipe,
+            aspectRatio: aspectRatio,
+            dateStampOverride: nil
+        )
+    }
+}
+
+public struct PhotoVaultStorageSummary: Equatable, Sendable {
+    public let originalBytes: Int64
+    public let processedBytes: Int64
+    public let thumbnailBytes: Int64
+
+    public init(originalBytes: Int64, processedBytes: Int64, thumbnailBytes: Int64) {
+        self.originalBytes = originalBytes
+        self.processedBytes = processedBytes
+        self.thumbnailBytes = thumbnailBytes
+    }
+
+    public var totalBytes: Int64 {
+        originalBytes + processedBytes + thumbnailBytes
+    }
+}
+
+public enum PhotoExportVariant: String, CaseIterable, Identifiable, Sendable {
+    case processedStandard
+    case processedFullResolution
+    case untouchedOriginal
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .processedStandard: "Standard Export (2400px Display P3)"
+        case .processedFullResolution: "Full Native Resolution (Pro)"
+        case .untouchedOriginal: "Untouched Original Capture"
+        }
+    }
+}
+
+public enum PhotoLibraryAuthorizationStatus: String, Sendable {
+    case notDetermined
+    case authorized
+    case limited
+    case denied
+    case restricted
+}
+
+/// Disk-backed photo vault storing untouched originals, processed high-res renders, and thumbnails.
+public protocol PhotoVaultServicing: Sendable {
+    func persistCapture(
+        originalPayload: CapturedPhotoPayload,
+        processedPayload: CapturedPhotoPayload,
+        camera: CameraProfile,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        saveOriginal: Bool,
+        filmRollID: UUID?,
+        frameNumber: Int?
+    ) async throws -> CapturedPhoto
+
+    func fileURL(for relativePath: String) -> URL
+    func loadData(for relativePath: String) async -> Data?
+    func fileSizeBytes(for relativePath: String) async -> Int64
+    func storageSummary() async -> PhotoVaultStorageSummary
+    func deleteOriginalFile(for photo: CapturedPhoto) async
+    func deleteFiles(for photo: CapturedPhoto) async
+    func replaceProcessedRender(
+        for photo: CapturedPhoto,
+        processedPayload: CapturedPhotoPayload
+    ) async throws
+}
+
+public extension PhotoVaultServicing {
+    func persistCapture(
+        originalPayload: CapturedPhotoPayload,
+        processedPayload: CapturedPhotoPayload,
+        camera: CameraProfile,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        saveOriginal: Bool
+    ) async throws -> CapturedPhoto {
+        try await persistCapture(
+            originalPayload: originalPayload,
+            processedPayload: processedPayload,
+            camera: camera,
+            recipe: recipe,
+            aspectRatio: aspectRatio,
+            saveOriginal: saveOriginal,
+            filmRollID: nil,
+            frameNumber: nil
+        )
+    }
+}
+
+/// SwiftData metadata persistence boundary for captured photos and album organization.
+@MainActor
+public protocol PhotoRecordStoring: AnyObject {
+    func insert(_ photo: CapturedPhoto) throws
+    func latestPhoto() throws -> CapturedPhoto?
+    func photo(id: UUID) throws -> CapturedPhoto?
+    func setFavorite(_ isFavorite: Bool, for photoID: UUID) throws
+    func clearOriginalPath(for photoID: UUID) throws
+    func updateRenderedRecipe(
+        for photoID: UUID,
+        cameraID: String,
+        cameraDisplayName: String,
+        recipeID: UUID?,
+        recipeName: String?,
+        pixelWidth: Int,
+        pixelHeight: Int
+    ) throws
+    func deletePhoto(id: UUID) throws
+
+    func allAlbums() throws -> [PhotoAlbum]
+    func createAlbum(title: String) throws -> PhotoAlbum
+    func renameAlbum(id: UUID, newTitle: String) throws
+    func deleteAlbum(id: UUID) throws
+    func addPhoto(_ photoID: UUID, toAlbum albumID: UUID) throws
+    func removePhoto(_ photoID: UUID, fromAlbum albumID: UUID) throws
+    func photoIDs(inAlbum albumID: UUID) throws -> [UUID]
+    func albumIDs(containing photoID: UUID) throws -> Set<UUID>
+}
+
+/// Exports full-resolution processed or original photographs to Apple Photos with EXIF & Display P3 preserved.
+public protocol PhotoLibraryExporting: Sendable {
+    func authorizationStatus() -> PhotoLibraryAuthorizationStatus
+    func requestAddOnlyAuthorization() async -> PhotoLibraryAuthorizationStatus
+    func exportPhotoToLibrary(
+        fileURL: URL,
+        variant: PhotoExportVariant
+    ) async throws
+    func exportImageDataToLibrary(
+        _ data: Data,
+        fileExtension: String
+    ) async throws
+    func prepareShareFileURL(
+        sourceFileURL: URL,
+        variant: PhotoExportVariant,
+        suggestedFileName: String
+    ) async throws -> URL
+    func prepareShareDataURL(
+        _ data: Data,
+        suggestedFileName: String,
+        fileExtension: String
+    ) async throws -> URL
+}
+
+public struct ContactSheetFrameInput: Sendable {
+    public let frameNumber: Int
+    public let fileURL: URL
+
+    public init(frameNumber: Int, fileURL: URL) {
+        self.frameNumber = frameNumber
+        self.fileURL = fileURL
+    }
+}
+
+/// Renders memory-safe high-resolution 35mm contact sheets from completed film rolls.
+public protocol ContactSheetRendering: Sendable {
+    func renderContactSheet(
+        roll: FilmRoll,
+        frames: [ContactSheetFrameInput],
+        stockCode: String
+    ) async throws -> Data
+}
+
+/// SwiftData persistence boundary for virtual 12/24/36-exposure Film Rolls.
+@MainActor
+public protocol FilmRollRecordStoring: AnyObject {
+    func allRolls() throws -> [FilmRoll]
+    func activeRoll() throws -> FilmRoll?
+    func roll(id: UUID) throws -> FilmRoll?
+    func createRoll(_ roll: FilmRoll) throws
+    func recordExposure(for rollID: UUID) throws -> FilmRoll?
+    func markDeveloped(rollID: UUID, developedAt: Date) throws -> FilmRoll?
+    func deleteRoll(id: UUID) throws
+    func photos(inRoll rollID: UUID) throws -> [CapturedPhoto]
+    func sealedBlindRollIDs() throws -> Set<UUID>
+}
+
+/// Reference lighting scenarios used to compare virtual cameras side-by-side.
+public enum CalibrationSceneKind: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case daylightPortrait
+    case goldenHour
+    case directFlashIndoor
+    case nightNeon
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .daylightPortrait: "Daylight Portrait"
+        case .goldenHour: "Golden Hour"
+        case .directFlashIndoor: "Direct Flash"
+        case .nightNeon: "Night Neon"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .daylightPortrait: "PORTRAIT"
+        case .goldenHour: "GOLDEN"
+        case .directFlashIndoor: "FLASH"
+        case .nightNeon: "NIGHT"
+        }
+    }
+
+    public var descriptionText: String {
+        switch self {
+        case .daylightPortrait:
+            "Evaluates skin-tone linearity, creamy highlight shoulder roll-off, and pastel warmth."
+        case .goldenHour:
+            "Evaluates amber sunlight warmth, shadow split toning, and solar specular halation."
+        case .directFlashIndoor:
+            "Evaluates direct xenon flash falloff, crisp CCD micro-contrast, and specular punch."
+        case .nightNeon:
+            "Evaluates deep shadow floor, ISO 800 grain texture, corner vignette, and neon halation."
+        }
+    }
+}
+
+/// Renders GPU-simulated lookbook previews for camera selection cards and calibration comparisons.
+public protocol CameraPreviewRendering: Sendable {
+    func renderOriginalPreview(scene: CalibrationSceneKind) async -> Data?
+    func renderSimulatedPreview(profile: CameraProfile, scene: CalibrationSceneKind) async -> Data?
+    func renderLabOriginal(sourceImageData: Data?, fallbackScene: CalibrationSceneKind) async -> Data?
+    func renderLabPreview(
+        sourceImageData: Data?,
+        fallbackScene: CalibrationSceneKind,
+        profile: CameraProfile,
+        recipe: CameraRecipe
+    ) async -> Data?
+}
+
+/// SwiftData persistence boundary for Camera Lab custom recipes.
+@MainActor
+public protocol RecipeRecordStoring: AnyObject {
+    func allRecipes() throws -> [CameraRecipe]
+    func favoriteRecipes() throws -> [CameraRecipe]
+    func recipe(id: UUID) throws -> CameraRecipe?
+    func upsert(_ recipe: CameraRecipe) throws
+    func rename(id: UUID, newName: String) throws
+    func setFavorite(_ isFavorite: Bool, for id: UUID) throws
+    func delete(id: UUID) throws
+    func recipeCount() throws -> Int
+}
+
+/// Phase 9+ RevenueCat subscription & pack entitlement boundary.
+public protocol EntitlementServicing: Sendable {
+    func currentState() async -> SubscriptionState
+    func refreshEntitlements() async throws -> SubscriptionState
+    func restorePurchases() async throws -> SubscriptionState
+}
+
+/// Credential material captured from Sign in with Apple and passed into AuthServicing.
+public struct AppleSignInCredentialPayload: Sendable {
+    public let identityToken: String
+    public let rawNonce: String
+    public let fullName: String?
+    public let email: String?
+
+    public init(
+        identityToken: String,
+        rawNonce: String,
+        fullName: String?,
+        email: String?
+    ) {
+        self.identityToken = identityToken
+        self.rawNonce = rawNonce
+        self.fullName = fullName
+        self.email = email
+    }
+}
+
+public struct RecipeSyncSummary: Equatable, Sendable {
+    public let uploadedCount: Int
+    public let downloadedCount: Int
+    public let syncedAt: Date
+
+    public init(uploadedCount: Int, downloadedCount: Int, syncedAt: Date = Date()) {
+        self.uploadedCount = uploadedCount
+        self.downloadedCount = downloadedCount
+        self.syncedAt = syncedAt
+    }
+}
+
+/// Phase 8+ Sign in with Apple & Supabase auth boundary.
+public protocol AuthServicing: Sendable {
+    var isBackendConfigured: Bool { get }
+    func currentAccount() async -> UserAccountSummary
+    func generateAppleSignInNonce() -> (rawNonce: String, sha256HashedNonce: String)
+    func signInWithApple(_ credential: AppleSignInCredentialPayload) async throws -> UserAccountSummary
+    func signOut() async throws
+    func deleteAccountData() async throws
+}
+
+/// Syncs user custom recipes with Supabase (with strict RLS isolation).
+public protocol CloudRecipeSyncing: Sendable {
+    func syncRecipes(localRecipes: [CameraRecipe]) async throws -> (merged: [CameraRecipe], summary: RecipeSyncSummary)
+    func deleteRemoteRecipe(id: UUID) async throws
+}
+
+/// Fetches editorial stories, seasonal curated recipes, and camera releases from Supabase with offline cache fallback.
+public protocol ExploreFeedServicing: Sendable {
+    func loadCachedOrBuiltInFeed() async -> ExploreFeedPayload
+    func refreshRemoteFeed() async -> ExploreFeedPayload
+}
+
+/// Privacy-respecting analytics adapter (Firebase Analytics in Phase 8+).
+public protocol AnalyticsServicing: Sendable {
+    func track(event: String, parameters: [String: String]) async
+    func setCollectionEnabled(_ enabled: Bool) async
+}

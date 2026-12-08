@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>GRAINY</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>GRAINY_SUPABASE_URL</key>
+	<string>$(GRAINY_SUPABASE_URL)</string>
+	<key>GRAINY_SUPABASE_ANON_KEY</key>
+	<string>$(GRAINY_SUPABASE_ANON_KEY)</string>
+	<key>GRAINY_REVENUECAT_PUBLIC_KEY</key>
+	<string>$(GRAINY_REVENUECAT_PUBLIC_KEY)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>GRAINY uses the camera to render real-time film and retro digital simulations and capture full-resolution photographs.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>GRAINY uses the microphone when recording audio for Super 8, 16mm, and VHS cinema camera modes.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>GRAINY saves your full-resolution film photographs and contact sheets to your Photos library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>GRAINY accesses selected photos so you can test and refine custom recipes in Camera Lab.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>

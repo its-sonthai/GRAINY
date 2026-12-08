@@ -1,0 +1,71 @@
+import Foundation
+import GrainyCore
+import Metal
+import OSLog
+import os
+
+/// Compiles GrainyShaders.metal once per MTLDevice and caches MTLComputePipelineStates thread-safely.
+public final class MetalShaderLibrary: @unchecked Sendable {
+    public enum KernelFunction: String, CaseIterable, Sendable {
+        case colorTone = "grainy_color_tone_kernel"
+        case highlightExtract = "grainy_highlight_extract_kernel"
+        case lensOptics = "grainy_lens_optics_kernel"
+        case grainNoise = "grainy_grain_noise_kernel"
+    }
+
+    public static let shared = MetalShaderLibrary()
+
+    private struct CacheState {
+        var librariesByDevice: [ObjectIdentifier: any MTLLibrary] = [:]
+        var pipelinesByKey: [String: any MTLComputePipelineState] = [:]
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: CacheState())
+
+    private init() {}
+
+    public func pipeline(
+        for function: KernelFunction,
+        device: any MTLDevice
+    ) throws -> any MTLComputePipelineState {
+        let deviceID = ObjectIdentifier(device)
+        let cacheKey = "\(deviceID)-\(function.rawValue)"
+
+        if let cached = lock.withLock({ $0.pipelinesByKey[cacheKey] }) {
+            return cached
+        }
+
+        let library = try compiledLibrary(for: device)
+        guard let metalFunction = library.makeFunction(name: function.rawValue) else {
+            throw GrainyError.cameraConfigurationFailed(reason: "Missing Metal kernel function \(function.rawValue)")
+        }
+
+        let pipeline = try device.makeComputePipelineState(function: metalFunction)
+        lock.withLock { state in
+            state.pipelinesByKey[cacheKey] = pipeline
+        }
+        return pipeline
+    }
+
+    private func compiledLibrary(for device: any MTLDevice) throws -> any MTLLibrary {
+        let deviceID = ObjectIdentifier(device)
+        if let existing = lock.withLock({ $0.librariesByDevice[deviceID] }) {
+            return existing
+        }
+
+        guard let shaderURL = Bundle.module.url(forResource: "GrainyShaders", withExtension: "metal") else {
+            throw GrainyError.cameraConfigurationFailed(reason: "GrainyShaders.metal resource missing from GrainyImaging bundle.")
+        }
+
+        let source = try String(contentsOf: shaderURL, encoding: .utf8)
+        let options = MTLCompileOptions()
+        options.fastMathEnabled = true
+
+        let library = try device.makeLibrary(source: source, options: options)
+        lock.withLock { state in
+            state.librariesByDevice[deviceID] = library
+        }
+        AppLogger.imaging.info("Compiled GrainyShaders.metal for GPU \(device.name, privacy: .public)")
+        return library
+    }
+}

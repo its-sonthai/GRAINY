@@ -1,0 +1,18 @@
+# Xcode & macOS
+.DS_Store
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+DerivedData/
+build/
+*.xcodeproj/
+!project.yml
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Secrets
+Config/Secrets.xcconfig
+GoogleService-Info.plist

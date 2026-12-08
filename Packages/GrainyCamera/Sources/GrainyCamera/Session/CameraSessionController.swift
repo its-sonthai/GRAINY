@@ -1,0 +1,526 @@
+import AVFoundation
+import CoreMedia
+import Foundation
+import GrainyCore
+import OSLog
+import os
+
+/// Hardware AVFoundation capture controller executing all session configuration on a dedicated serial queue.
+/// Decouples virtual CameraProfile swaps (<16ms atomic store swap) from physical AVCaptureSession reconfiguration.
+public final class CameraSessionController: NSObject, CameraCaptureServicing, @unchecked Sendable {
+    public let frameStore: LiveFrameStore
+
+    private let sessionQueue = DispatchQueue(label: "com.grainycamera.session", qos: .userInteractive)
+    private let videoOutputQueue = DispatchQueue(label: "com.grainycamera.videoOutput", qos: .userInteractive)
+
+    // Exclusively accessed on sessionQueue
+    private let captureSession = AVCaptureSession()
+    private var activeInput: AVCaptureDeviceInput?
+    private var activeDevice: AVCaptureDevice?
+    private let videoDataOutput = AVCaptureVideoDataOutput()
+    private let photoOutput = AVCapturePhotoOutput()
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var isConfigured = false
+    private var currentLens: CameraLensChoice = .wide
+    private var wideBaselineZoomFactor: Double = 1.0
+    private var inFlightProcessors: [Int64: PhotoCaptureProcessor] = [:]
+    private var notificationObservers: [any NSObjectProtocol] = []
+
+    private let stateHandlerLock = OSAllocatedUnfairLock<(@Sendable (CameraSessionState) -> Void)?>(initialState: nil)
+
+    public init(frameStore: LiveFrameStore = LiveFrameStore()) {
+        self.frameStore = frameStore
+        super.init()
+    }
+
+    deinit {
+        for observer in notificationObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    public func setSessionStateHandler(_ handler: (@Sendable (CameraSessionState) -> Void)?) {
+        stateHandlerLock.withLock { $0 = handler }
+    }
+
+    public func authorizationStatus() async -> CameraAuthorizationStatus {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .notDetermined: .notDetermined
+        case .authorized: .authorized
+        case .denied: .denied
+        case .restricted: .restricted
+        @unknown default: .denied
+        }
+    }
+
+    public func requestAuthorization() async -> Bool {
+        await AVCaptureDevice.requestAccess(for: .video)
+    }
+
+    public func startSession() async throws -> CameraCapabilities {
+        let status = await authorizationStatus()
+        guard status == .authorized else {
+            throw GrainyError.cameraPermissionDenied
+        }
+
+        emitState(.configuring)
+
+        return try await withCheckedThrowingContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
+                    return
+                }
+                do {
+                    if !self.isConfigured {
+                        try self.configureSessionOnQueue(initialPosition: .back)
+                    }
+                    if !self.captureSession.isRunning {
+                        self.captureSession.startRunning()
+                    }
+                    let capabilities = self.computeCapabilitiesOnQueue()
+                    self.emitState(.running)
+                    continuation.resume(returning: capabilities)
+                } catch let error as GrainyError {
+                    if case .cameraHardwareUnavailable = error {
+                        self.emitState(.hardwareUnavailable)
+                    } else {
+                        self.emitState(.failed)
+                    }
+                    continuation.resume(throwing: error)
+                } catch {
+                    self.emitState(.failed)
+                    continuation.resume(throwing: GrainyError.cameraConfigurationFailed(reason: error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    public func stopSession() async {
+        await withCheckedContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume()
+                    return
+                }
+                if self.captureSession.isRunning {
+                    self.captureSession.stopRunning()
+                }
+                self.emitState(.idle)
+                continuation.resume()
+            }
+        }
+    }
+
+    public func selectLens(_ lens: CameraLensChoice) async throws -> CameraCapabilities {
+        try await withCheckedThrowingContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
+                    return
+                }
+                do {
+                    let targetPosition: AVCaptureDevice.Position = (lens == .front) ? .front : .back
+                    let currentPosition = self.activeDevice?.position
+
+                    if currentPosition != targetPosition {
+                        try self.switchPhysicalCameraOnQueue(to: targetPosition)
+                    }
+
+                    self.currentLens = lens
+
+                    if targetPosition == .back {
+                        _ = try self.applyZoomOnQueue(displayFactor: lens.zoomFactor)
+                    }
+
+                    let capabilities = self.computeCapabilitiesOnQueue()
+                    continuation.resume(returning: capabilities)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    public func setZoomFactor(_ displayFactor: Double) async throws -> Double {
+        try await withCheckedThrowingContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
+                    return
+                }
+                do {
+                    let applied = try self.applyZoomOnQueue(displayFactor: displayFactor)
+                    continuation.resume(returning: applied)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    public func setExposureBias(_ ev: Float) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self, let device = self.activeDevice else {
+                    continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
+                    return
+                }
+                do {
+                    try device.lockForConfiguration()
+                    defer { device.unlockForConfiguration() }
+                    let clamped = min(max(ev, device.minExposureTargetBias), device.maxExposureTargetBias)
+                    device.setExposureTargetBias(clamped, completionHandler: nil)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: GrainyError.cameraConfigurationFailed(reason: error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    public func focusAndExpose(at normalizedPoint: NormalizedPoint) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self, let device = self.activeDevice else {
+                    continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
+                    return
+                }
+                do {
+                    try device.lockForConfiguration()
+                    defer { device.unlockForConfiguration() }
+
+                    // Portrait viewfinder normalized coordinates map to landscape sensor coordinates.
+                    // Front camera preview is mirrored horizontally, so X maps directly to sensor Y.
+                    let devicePoint = device.position == .front
+                        ? CGPoint(x: normalizedPoint.y, y: normalizedPoint.x)
+                        : CGPoint(x: normalizedPoint.y, y: 1.0 - normalizedPoint.x)
+
+                    if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
+                        device.focusPointOfInterest = devicePoint
+                        device.focusMode = .autoFocus
+                    }
+                    if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.autoExpose) {
+                        device.exposurePointOfInterest = devicePoint
+                        device.exposureMode = .autoExpose
+                    }
+                    device.isSubjectAreaChangeMonitoringEnabled = true
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: GrainyError.cameraConfigurationFailed(reason: error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    public func updateActiveProfile(_ profile: CameraProfile) async {
+        // Atomic lock swap on live frame store: zero AVCaptureSession interruption.
+        frameStore.updateActiveProfile(profile)
+    }
+
+    public func updateActiveRecipe(_ recipe: CameraRecipe?) async {
+        frameStore.updateActiveRecipe(recipe)
+    }
+
+    public func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload {
+        try await withCheckedThrowingContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self, self.captureSession.isRunning else {
+                    continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
+                    return
+                }
+
+                if let photoConnection = self.photoOutput.connection(with: .video) {
+                    let angle = self.rotationCoordinator?.videoRotationAngleForHorizonLevelCapture ?? 90
+                    if photoConnection.isVideoRotationAngleSupported(angle) {
+                        photoConnection.videoRotationAngle = angle
+                    }
+                    if photoConnection.isVideoMirroringSupported {
+                        photoConnection.isVideoMirrored = (self.activeDevice?.position == .front)
+                    }
+                }
+
+                let useHEIF = request.preferredFormat == .heif
+                    && self.photoOutput.availablePhotoCodecTypes.contains(.hevc)
+
+                let settings: AVCapturePhotoSettings = if useHEIF {
+                    AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+                } else {
+                    AVCapturePhotoSettings()
+                }
+
+                settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
+                settings.photoQualityPrioritization = self.photoOutput.maxPhotoQualityPrioritization
+
+                let desiredFlash: AVCaptureDevice.FlashMode = switch request.flashMode {
+                case .off: .off
+                case .auto: .auto
+                case .on: .on
+                }
+                if self.photoOutput.supportedFlashModes.contains(desiredFlash) {
+                    settings.flashMode = desiredFlash
+                } else {
+                    settings.flashMode = .off
+                }
+
+                let uniqueID = settings.uniqueID
+                let processor = PhotoCaptureProcessor(
+                    fileExtension: useHEIF ? "heic" : "jpg",
+                    requestedFlashOn: settings.flashMode == .on,
+                    continuation: continuation
+                ) { [weak self] finishedID in
+                    self?.sessionQueue.async {
+                        self?.inFlightProcessors.removeValue(forKey: finishedID)
+                    }
+                }
+
+                self.inFlightProcessors[uniqueID] = processor
+                self.photoOutput.capturePhoto(with: settings, delegate: processor)
+            }
+        }
+    }
+
+    // MARK: - Private Session Queue Configuration
+
+    private func configureSessionOnQueue(initialPosition: AVCaptureDevice.Position) throws {
+        guard let device = discoverCameraDevice(position: initialPosition) else {
+            throw GrainyError.cameraHardwareUnavailable
+        }
+
+        captureSession.beginConfiguration()
+        defer { captureSession.commitConfiguration() }
+
+        captureSession.sessionPreset = .photo
+
+        let input = try AVCaptureDeviceInput(device: device)
+        guard captureSession.canAddInput(input) else {
+            throw GrainyError.cameraConfigurationFailed(reason: "Unable to attach camera input.")
+        }
+        captureSession.addInput(input)
+        activeInput = input
+        activeDevice = device
+
+        videoDataOutput.alwaysDiscardsLateVideoFrames = true
+        videoDataOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
+        ]
+        videoDataOutput.setSampleBufferDelegate(self, queue: videoOutputQueue)
+
+        guard captureSession.canAddOutput(videoDataOutput) else {
+            throw GrainyError.cameraConfigurationFailed(reason: "Unable to attach video preview output.")
+        }
+        captureSession.addOutput(videoDataOutput)
+
+        guard captureSession.canAddOutput(photoOutput) else {
+            throw GrainyError.cameraConfigurationFailed(reason: "Unable to attach still photo output.")
+        }
+        captureSession.addOutput(photoOutput)
+        photoOutput.maxPhotoQualityPrioritization = .quality
+
+        configureActiveDeviceOpticsOnQueue(device)
+        installSessionObserversOnQueue()
+        isConfigured = true
+        AppLogger.camera.info("AVCaptureSession configured with \(device.localizedName, privacy: .public)")
+    }
+
+    private func switchPhysicalCameraOnQueue(to position: AVCaptureDevice.Position) throws {
+        guard let newDevice = discoverCameraDevice(position: position) else {
+            throw GrainyError.cameraHardwareUnavailable
+        }
+
+        captureSession.beginConfiguration()
+        defer { captureSession.commitConfiguration() }
+
+        if let currentInput = activeInput {
+            captureSession.removeInput(currentInput)
+        }
+
+        let newInput = try AVCaptureDeviceInput(device: newDevice)
+        guard captureSession.canAddInput(newInput) else {
+            if let oldInput = activeInput, captureSession.canAddInput(oldInput) {
+                captureSession.addInput(oldInput)
+            }
+            throw GrainyError.cameraConfigurationFailed(reason: "Could not switch camera input.")
+        }
+
+        captureSession.addInput(newInput)
+        activeInput = newInput
+        activeDevice = newDevice
+        configureActiveDeviceOpticsOnQueue(newDevice)
+    }
+
+    private func configureActiveDeviceOpticsOnQueue(_ device: AVCaptureDevice) {
+        rotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+
+        if let videoConnection = videoDataOutput.connection(with: .video) {
+            let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelPreview ?? 90
+            if videoConnection.isVideoRotationAngleSupported(angle) {
+                videoConnection.videoRotationAngle = angle
+            }
+            if videoConnection.isVideoMirroringSupported {
+                videoConnection.isVideoMirrored = (device.position == .front)
+            }
+        }
+
+        // Configure full-resolution photo output matching sensor's maximum supported dimensions.
+        if let maxDims = device.activeFormat.supportedMaxPhotoDimensions.max(by: {
+            Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height)
+        }) {
+            photoOutput.maxPhotoDimensions = maxDims
+        }
+
+        // Calibrate baseline 1.0x wide zoom factor for virtual multi-cam devices (e.g., Triple/Dual-Wide iPhones).
+        if device.position == .back,
+           device.constituentDevices.first?.deviceType == .builtInUltraWideCamera,
+           let wideSwitchFactor = device.virtualDeviceSwitchOverVideoZoomFactors.first?.doubleValue {
+            wideBaselineZoomFactor = wideSwitchFactor
+        } else {
+            wideBaselineZoomFactor = 1.0
+        }
+
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            let targetWideZoom = CGFloat(wideBaselineZoomFactor)
+            if targetWideZoom >= device.minAvailableVideoZoomFactor,
+               targetWideZoom <= device.maxAvailableVideoZoomFactor {
+                device.videoZoomFactor = targetWideZoom
+            }
+            if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+            if device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposureMode = .continuousAutoExposure
+            }
+        } catch {
+            AppLogger.camera.error("Device optics init warning: \(error.localizedDescription)")
+        }
+    }
+
+    private func applyZoomOnQueue(displayFactor: Double) throws -> Double {
+        guard let device = activeDevice else {
+            throw GrainyError.cameraSessionNotRunning
+        }
+        let rawTarget = displayFactor * wideBaselineZoomFactor
+        let maxCapped = min(Double(device.maxAvailableVideoZoomFactor), wideBaselineZoomFactor * 8.0)
+        let clampedRaw = min(max(rawTarget, Double(device.minAvailableVideoZoomFactor)), maxCapped)
+
+        try device.lockForConfiguration()
+        defer { device.unlockForConfiguration() }
+        device.videoZoomFactor = CGFloat(clampedRaw)
+        return clampedRaw / wideBaselineZoomFactor
+    }
+
+    private func computeCapabilitiesOnQueue() -> CameraCapabilities {
+        guard let device = activeDevice else { return .unavailable }
+
+        let minDisplay = Double(device.minAvailableVideoZoomFactor) / wideBaselineZoomFactor
+        let maxDisplay = min(Double(device.maxAvailableVideoZoomFactor) / wideBaselineZoomFactor, 8.0)
+
+        var rearLenses: [CameraLensChoice] = []
+        if device.position == .back {
+            if minDisplay <= 0.55 { rearLenses.append(.ultraWide) }
+            rearLenses.append(.wide)
+            if maxDisplay >= 2.0 { rearLenses.append(.telephoto) }
+        } else {
+            rearLenses = [.wide]
+        }
+
+        let hasFront = discoverCameraDevice(position: .front) != nil
+        let flashSupported = device.hasFlash && photoOutput.supportedFlashModes.contains(.on)
+
+        return CameraCapabilities(
+            availableRearLenses: rearLenses,
+            hasFrontCamera: hasFront,
+            isFlashSupported: flashSupported,
+            minZoomFactor: minDisplay,
+            maxZoomFactor: maxDisplay,
+            minExposureBias: max(device.minExposureTargetBias, -2.0),
+            maxExposureBias: min(device.maxExposureTargetBias, 2.0)
+        )
+    }
+
+    private func discoverCameraDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        let deviceTypes: [AVCaptureDevice.DeviceType] = switch position {
+        case .back:
+            [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
+        case .front:
+            [.builtInTrueDepthCamera, .builtInWideAngleCamera]
+        default:
+            [.builtInWideAngleCamera]
+        }
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: deviceTypes,
+            mediaType: .video,
+            position: position
+        )
+        return discovery.devices.first
+    }
+
+    private func installSessionObserversOnQueue() {
+        guard notificationObservers.isEmpty else { return }
+
+        let interrupted = NotificationCenter.default.addObserver(
+            forName: AVCaptureSession.wasInterruptedNotification,
+            object: captureSession,
+            queue: nil
+        ) { [weak self] _ in
+            self?.emitState(.interrupted)
+        }
+
+        let resumed = NotificationCenter.default.addObserver(
+            forName: AVCaptureSession.interruptionEndedNotification,
+            object: captureSession,
+            queue: nil
+        ) { [weak self] _ in
+            self?.emitState(.running)
+        }
+
+        let subjectChanged = NotificationCenter.default.addObserver(
+            forName: AVCaptureDevice.subjectAreaDidChangeNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.sessionQueue.async {
+                guard let device = self?.activeDevice else { return }
+                do {
+                    try device.lockForConfiguration()
+                    defer { device.unlockForConfiguration() }
+                    if device.isFocusModeSupported(.continuousAutoFocus) {
+                        device.focusMode = .continuousAutoFocus
+                    }
+                    if device.isExposureModeSupported(.continuousAutoExposure) {
+                        device.exposureMode = .continuousAutoExposure
+                    }
+                    device.isSubjectAreaChangeMonitoringEnabled = false
+                } catch {
+                    AppLogger.camera.debug("Could not restore continuous AF: \(error.localizedDescription)")
+                }
+            }
+        }
+
+        notificationObservers = [interrupted, resumed, subjectChanged]
+    }
+
+    private func emitState(_ state: CameraSessionState) {
+        let handler = stateHandlerLock.withLock { $0 }
+        handler?(state)
+    }
+}
+
+extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate {
+    nonisolated public func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        let frame = SendablePixelBuffer(
+            buffer: pixelBuffer,
+            isMirrored: connection.isVideoMirrored,
+            timestamp: timestamp
+        )
+        frameStore.updateFrame(frame)
+    }
+}

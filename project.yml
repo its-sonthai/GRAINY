@@ -1,0 +1,116 @@
+name: GRAINY
+options:
+  bundleIdPrefix: com.grainycamera
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.2"
+  developmentLanguage: en
+  defaultConfig: Debug
+  groupSortPosition: top
+  generateEmptyDirectories: true
+
+configs:
+  Debug: debug
+  Release: release
+
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+
+packages:
+  GrainyCore:
+    path: Packages/GrainyCore
+  GrainyUI:
+    path: Packages/GrainyUI
+  GrainyCameraCatalog:
+    path: Packages/GrainyCameraCatalog
+  GrainyStorage:
+    path: Packages/GrainyStorage
+  GrainyCamera:
+    path: Packages/GrainyCamera
+  GrainyImaging:
+    path: Packages/GrainyImaging
+  GrainyAuth:
+    path: Packages/GrainyAuth
+  GrainyAnalytics:
+    path: Packages/GrainyAnalytics
+
+targets:
+  GRAINY:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App
+        excludes:
+          - "**/*.md"
+          - "Info.plist"
+          - "Grainy.entitlements"
+    settings:
+      base:
+        PRODUCT_NAME: GRAINY
+        PRODUCT_BUNDLE_IDENTIFIER: com.grainycamera.app
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_PREVIEWS: YES
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Grainy.entitlements
+    dependencies:
+      - package: GrainyCore
+      - package: GrainyUI
+      - package: GrainyCameraCatalog
+      - package: GrainyStorage
+      - package: GrainyCamera
+      - package: GrainyImaging
+      - package: GrainyAuth
+      - package: GrainyAnalytics
+
+  GRAINYTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Tests/GRAINYTests
+    settings:
+      base:
+        PRODUCT_NAME: GRAINYTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.grainycamera.app.tests
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: GRAINY
+      - package: GrainyCore
+      - package: GrainyCameraCatalog
+      - package: GrainyStorage
+      - package: GrainyCamera
+      - package: GrainyImaging
+      - package: GrainyAuth
+      - package: GrainyAnalytics
+      - package: GrainyUI
+
+schemes:
+  GRAINY:
+    build:
+      targets:
+        GRAINY: all
+        GRAINYTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - name: GRAINYTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

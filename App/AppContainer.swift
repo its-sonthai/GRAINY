@@ -1,0 +1,256 @@
+import Foundation
+import GrainyAnalytics
+import GrainyAuth
+import GrainyCamera
+import GrainyCameraCatalog
+import GrainyCore
+import GrainyImaging
+import GrainyStorage
+import Observation
+
+public enum RootTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
+    case camera = 0
+    case gallery = 1
+    case explore = 2
+    case profile = 3
+
+    public var id: Int { rawValue }
+
+    public var title: String {
+        switch self {
+        case .camera: "Camera"
+        case .gallery: "Gallery"
+        case .explore: "Explore"
+        case .profile: "Profile"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .camera: "camera.aperture"
+        case .gallery: "photo.on.rectangle"
+        case .explore: "book.pages"
+        case .profile: "person.crop.square"
+        }
+    }
+}
+
+/// Cross-tab navigation coordinator keeping routing logic out of SwiftUI views.
+@Observable
+@MainActor
+public final class AppRouter {
+    public var selectedTab: RootTab = .camera
+
+    public init(initialTab: RootTab = .camera) {
+        self.selectedTab = initialTab
+    }
+
+    public func openCamera() {
+        selectedTab = .camera
+    }
+
+    public func openGallery() {
+        selectedTab = .gallery
+    }
+
+    public func openExplore() {
+        selectedTab = .explore
+    }
+
+    public func openProfile() {
+        selectedTab = .profile
+    }
+}
+
+/// Composition root injecting concrete services and ViewModels across the application.
+@MainActor
+public final class AppContainer {
+    public let catalogService: any CameraCatalogServicing
+    public let cameraService: any CameraCaptureServicing
+    public let simulationService: any ImageSimulationServicing
+    public let previewRenderer: (any CameraPreviewRendering)?
+    public let photoVault: any PhotoVaultServicing
+    public let photoStore: (any PhotoRecordStoring)?
+    public let recipeStore: (any RecipeRecordStoring)?
+    public let rollStore: (any FilmRollRecordStoring)?
+    public let photoExporter: any PhotoLibraryExporting
+    public let contactSheetRenderer: any ContactSheetRendering
+    public let entitlementService: any EntitlementServicing
+    public let authService: any AuthServicing
+    public let cloudRecipeSync: (any CloudRecipeSyncing)?
+    public let exploreFeedService: any ExploreFeedServicing
+    public let analyticsService: any AnalyticsServicing
+    public let settingsStore: AppSettingsStore
+    public let router: AppRouter
+
+    public let cameraViewModel: CameraViewModel
+    public let calibrationViewModel: CalibrationViewModel
+    public let filmRollViewModel: FilmRollViewModel
+    public let galleryViewModel: GalleryViewModel
+    public let exploreViewModel: ExploreViewModel
+    public let profileViewModel: ProfileViewModel
+
+    public init(
+        catalogService: any CameraCatalogServicing = CameraCatalogRepository(),
+        cameraService: (any CameraCaptureServicing)? = nil,
+        simulationService: (any ImageSimulationServicing)? = nil,
+        previewRenderer: (any CameraPreviewRendering)? = nil,
+        photoVault: any PhotoVaultServicing = PhotoFileVault.makeDefault(),
+        photoStore: (any PhotoRecordStoring)? = nil,
+        recipeStore: (any RecipeRecordStoring)? = nil,
+        rollStore: (any FilmRollRecordStoring)? = nil,
+        photoExporter: any PhotoLibraryExporting = PhotoLibraryExporter(),
+        contactSheetRenderer: any ContactSheetRendering = ContactSheetRenderer(),
+        entitlementService: any EntitlementServicing = Phase1EntitlementService(),
+        authService: (any AuthServicing)? = nil,
+        cloudRecipeSync: (any CloudRecipeSyncing)? = nil,
+        exploreFeedService: any ExploreFeedServicing = SupabaseExploreFeedService(),
+        analyticsService: (any AnalyticsServicing)? = nil,
+        settingsStore: AppSettingsStore = AppSettingsStore()
+    ) {
+        let defaultSupabaseAuth = SupabaseAuthService()
+        let resolvedAuthService = authService ?? defaultSupabaseAuth
+        let resolvedCloudSync: (any CloudRecipeSyncing)? = cloudRecipeSync ?? (resolvedAuthService as? any CloudRecipeSyncing)
+        let resolvedAnalytics = analyticsService ?? GrainyAnalyticsService(isEnabled: settingsStore.settings.analyticsEnabled)
+
+        let resolvedSimulationService = simulationService ?? CameraSimulationEngine()
+        let resolvedPreviewRenderer: (any CameraPreviewRendering)? = if let previewRenderer {
+            previewRenderer
+        } else if let engine = resolvedSimulationService as? CameraSimulationEngine {
+            GPUCameraPreviewAdapter(engine: engine)
+        } else {
+            nil
+        }
+        let liveFilter: any LiveFrameFiltering = if let engine = resolvedSimulationService as? CameraSimulationEngine {
+            SimulationLiveFrameAdapter(engine: engine)
+        } else {
+            PassThroughLiveFrameFilter()
+        }
+        let resolvedCameraService = cameraService ?? CameraSessionController(
+            frameStore: LiveFrameStore(filter: liveFilter)
+        )
+        let liveFrameStore = (resolvedCameraService as? CameraSessionController)?.frameStore
+
+        self.catalogService = catalogService
+        self.cameraService = resolvedCameraService
+        self.simulationService = resolvedSimulationService
+        self.previewRenderer = resolvedPreviewRenderer
+        self.photoVault = photoVault
+        self.photoStore = photoStore
+        self.recipeStore = recipeStore
+        self.rollStore = rollStore
+        self.photoExporter = photoExporter
+        self.contactSheetRenderer = contactSheetRenderer
+        self.entitlementService = entitlementService
+        self.authService = resolvedAuthService
+        self.cloudRecipeSync = resolvedCloudSync
+        self.exploreFeedService = exploreFeedService
+        self.analyticsService = resolvedAnalytics
+        self.settingsStore = settingsStore
+        self.router = AppRouter(initialTab: .camera)
+
+        self.cameraViewModel = CameraViewModel(
+            catalogService: catalogService,
+            cameraService: resolvedCameraService,
+            liveFrameStore: liveFrameStore,
+            simulationService: resolvedSimulationService,
+            photoVault: photoVault,
+            photoStore: photoStore,
+            recipeStore: recipeStore,
+            rollStore: rollStore,
+            entitlementService: entitlementService,
+            analyticsService: resolvedAnalytics,
+            settingsStore: settingsStore
+        )
+        self.calibrationViewModel = CalibrationViewModel(
+            catalogService: catalogService,
+            previewRenderer: resolvedPreviewRenderer
+        )
+        self.filmRollViewModel = FilmRollViewModel(
+            rollStore: rollStore,
+            catalogService: catalogService,
+            recipeStore: recipeStore,
+            photoVault: photoVault,
+            photoExporter: photoExporter,
+            contactSheetRenderer: contactSheetRenderer,
+            entitlementService: entitlementService,
+            analyticsService: resolvedAnalytics
+        )
+
+        if let sessionController = resolvedCameraService as? CameraSessionController {
+            let cameraVM = self.cameraViewModel
+            sessionController.setSessionStateHandler { newState in
+                Task { @MainActor in
+                    cameraVM.receiveSessionState(newState)
+                }
+            }
+        }
+
+        self.galleryViewModel = GalleryViewModel(
+            photoVault: photoVault,
+            photoStore: photoStore,
+            rollStore: rollStore,
+            photoExporter: photoExporter,
+            catalogService: catalogService,
+            entitlementService: entitlementService,
+            analyticsService: resolvedAnalytics
+        )
+        self.exploreViewModel = ExploreViewModel(
+            catalogService: catalogService,
+            exploreFeedService: exploreFeedService,
+            recipeStore: recipeStore,
+            entitlementService: entitlementService
+        )
+        self.profileViewModel = ProfileViewModel(
+            catalogService: catalogService,
+            entitlementService: entitlementService,
+            authService: resolvedAuthService,
+            cloudRecipeSync: resolvedCloudSync,
+            analyticsService: resolvedAnalytics,
+            photoVault: photoVault,
+            recipeStore: recipeStore,
+            settingsStore: settingsStore
+        )
+    }
+
+    /// Deep-link helper allowing Explore or Profile to activate a camera profile and jump straight to the viewfinder.
+    public func activateCameraInViewfinder(_ profile: CameraProfile) {
+        cameraViewModel.selectCamera(profile)
+        router.openCamera()
+    }
+
+    /// Deep-link helper allowing Camera Lab or Profile to load a custom recipe live into the viewfinder.
+    public func activateCustomRecipeInViewfinder(_ recipe: CameraRecipe) {
+        cameraViewModel.selectCustomRecipe(recipe)
+        router.openCamera()
+    }
+
+    /// Factory creating a CameraLabViewModel seeded with either the current camera/recipe or a Gallery photo.
+    public func makeCameraLabViewModel(
+        baseCamera: CameraProfile? = nil,
+        initialRecipe: CameraRecipe? = nil,
+        targetPhoto: CapturedPhoto? = nil
+    ) -> CameraLabViewModel {
+        let resolvedCamera: CameraProfile = if let baseCamera {
+            baseCamera
+        } else if let photo = targetPhoto, let cam = catalogService.profile(for: photo.cameraID) {
+            cam
+        } else {
+            cameraViewModel.activeCamera
+        }
+
+        return CameraLabViewModel(
+            baseCamera: resolvedCamera,
+            initialRecipe: initialRecipe ?? cameraViewModel.activeRecipe,
+            targetPhoto: targetPhoto,
+            catalogService: catalogService,
+            previewRenderer: previewRenderer,
+            simulationService: simulationService,
+            recipeStore: recipeStore,
+            photoVault: photoVault,
+            photoStore: photoStore,
+            entitlementService: entitlementService,
+            analyticsService: analyticsService
+        )
+    }
+}

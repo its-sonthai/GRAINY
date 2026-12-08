@@ -1,0 +1,384 @@
+import CoreImage
+import Foundation
+import GrainyCore
+import Metal
+
+// MARK: - Byte-Exact Metal Uniform Structs (strictly 4-byte Float / Int32 fields matching GrainyShaders.metal)
+
+struct ColorToneUniforms {
+    var inputOriginX: Float
+    var inputOriginY: Float
+    var outputOriginX: Float
+    var outputOriginY: Float
+
+    var exposureMultiplier: Float
+    var wbGainR: Float
+    var wbGainG: Float
+    var wbGainB: Float
+
+    var m00: Float; var m01: Float; var m02: Float
+    var m10: Float; var m11: Float; var m12: Float
+    var m20: Float; var m21: Float; var m22: Float
+
+    var contrast: Float
+    var highlightRolloff: Float
+    var highlightKnee: Float
+    var shadowLift: Float
+    var fadeBlackPoint: Float
+
+    var curve0: Float
+    var curve1: Float
+    var curve2: Float
+    var curve3: Float
+    var curve4: Float
+
+    var saturation: Float
+    var vibrance: Float
+    var skinToneProtection: Float
+    var shadowTintR: Float
+    var shadowTintG: Float
+    var shadowTintB: Float
+    var highlightTintR: Float
+    var highlightTintG: Float
+    var highlightTintB: Float
+}
+
+struct HighlightExtractUniforms {
+    var inputOriginX: Float
+    var inputOriginY: Float
+    var outputOriginX: Float
+    var outputOriginY: Float
+    var threshold: Float
+    var kneeSoftness: Float
+    var tintR: Float
+    var tintG: Float
+    var tintB: Float
+    var intensity: Float
+}
+
+struct LensOpticsUniforms {
+    var fullOriginX: Float
+    var fullOriginY: Float
+    var fullWidth: Float
+    var fullHeight: Float
+    var inputOriginX: Float
+    var inputOriginY: Float
+    var outputOriginX: Float
+    var outputOriginY: Float
+    var caMaxShiftPixels: Float
+    var edgeSoftness: Float
+    var vignetteIntensity: Float
+    var vignetteFalloff: Float
+    var flashFalloffStrength: Float
+    var flashSpecularBoost: Float
+}
+
+struct GrainNoiseUniforms {
+    var fullOriginX: Float
+    var fullOriginY: Float
+    var fullWidth: Float
+    var fullHeight: Float
+    var inputOriginX: Float
+    var inputOriginY: Float
+    var outputOriginX: Float
+    var outputOriginY: Float
+    var grainModel: Int32
+    var grainIntensity: Float
+    var grainCellPixels: Float
+    var grainRoughness: Float
+    var digitalNoiseIntensity: Float
+    var digitalChromaRatio: Float
+    var seed: Float
+}
+
+// MARK: - Shared Threadgroup Dispatch Helper
+
+private func dispatchComputeKernel(
+    pipeline: any MTLComputePipelineState,
+    commandBuffer: any MTLCommandBuffer,
+    inputTexture: any MTLTexture,
+    outputTexture: any MTLTexture,
+    bindUniforms: (any MTLComputeCommandEncoder) -> Void
+) {
+    guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
+    encoder.setComputePipelineState(pipeline)
+    encoder.setTexture(inputTexture, index: 0)
+    encoder.setTexture(outputTexture, index: 1)
+    bindUniforms(encoder)
+
+    let w = max(1, pipeline.threadExecutionWidth)
+    let h = max(1, pipeline.maxTotalThreadsPerThreadgroup / w)
+    let threadsPerThreadgroup = MTLSize(width: w, height: h, depth: 1)
+    let threadgroups = MTLSize(
+        width: (outputTexture.width + w - 1) / w,
+        height: (outputTexture.height + h - 1) / h,
+        depth: 1
+    )
+    encoder.dispatchThreadgroups(threadgroups, threadsPerThreadgroup: threadsPerThreadgroup)
+    encoder.endEncoding()
+}
+
+// MARK: - CIImageProcessorKernel 1: Color Science, 3x3 Matrix, Shoulder Roll-Off & Tone Curve
+
+final class ColorToneProcessorKernel: CIImageProcessorKernel {
+    override class func formatForInput(at input: Int32) -> CIFormat { .RGBAh }
+    override class var outputFormat: CIFormat { .RGBAh }
+    override class var outputIsOpaque: Bool { false }
+
+    override class func roi(forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect {
+        outputRect
+    }
+
+    override class func process(
+        with inputs: [any CIImageProcessorInput]?,
+        arguments: [String: Any]?,
+        output: any CIImageProcessorOutput
+    ) throws {
+        guard let input = inputs?.first,
+              let inputTexture = input.metalTexture,
+              let outputTexture = output.metalTexture,
+              let commandBuffer = output.metalCommandBuffer,
+              let params = arguments?["params"] as? ResolvedSimulationParameters else {
+            return
+        }
+
+        let pipeline = try MetalShaderLibrary.shared.pipeline(for: .colorTone, device: commandBuffer.device)
+        let m = params.colorMatrix
+        let c = params.toneCurvePoints
+
+        var uniforms = ColorToneUniforms(
+            inputOriginX: Float(input.region.origin.x),
+            inputOriginY: Float(input.region.origin.y),
+            outputOriginX: Float(output.region.origin.x),
+            outputOriginY: Float(output.region.origin.y),
+            exposureMultiplier: pow(2.0, params.exposureEV),
+            wbGainR: params.wbGainR,
+            wbGainG: params.wbGainG,
+            wbGainB: params.wbGainB,
+            m00: m[0], m01: m[1], m02: m[2],
+            m10: m[3], m11: m[4], m12: m[5],
+            m20: m[6], m21: m[7], m22: m[8],
+            contrast: params.contrast,
+            highlightRolloff: params.highlightRolloff,
+            highlightKnee: params.highlightCompressionKnee,
+            shadowLift: params.shadowLift,
+            fadeBlackPoint: params.fadeBlackPoint,
+            curve0: c[0], curve1: c[1], curve2: c[2], curve3: c[3], curve4: c[4],
+            saturation: params.saturation,
+            vibrance: params.vibrance,
+            skinToneProtection: params.skinToneProtection,
+            shadowTintR: params.shadowTint.r,
+            shadowTintG: params.shadowTint.g,
+            shadowTintB: params.shadowTint.b,
+            highlightTintR: params.highlightTint.r,
+            highlightTintG: params.highlightTint.g,
+            highlightTintB: params.highlightTint.b
+        )
+
+        dispatchComputeKernel(
+            pipeline: pipeline,
+            commandBuffer: commandBuffer,
+            inputTexture: inputTexture,
+            outputTexture: outputTexture
+        ) { encoder in
+            encoder.setBytes(&uniforms, length: MemoryLayout<ColorToneUniforms>.stride, index: 0)
+        }
+    }
+}
+
+// MARK: - CIImageProcessorKernel 2: Linear Specular Highlight Extraction (Bloom / Halation)
+
+struct HighlightExtractArgs: Sendable {
+    let threshold: Float
+    let kneeSoftness: Float
+    let tintR: Float
+    let tintG: Float
+    let tintB: Float
+    let intensity: Float
+}
+
+final class HighlightExtractProcessorKernel: CIImageProcessorKernel {
+    override class func formatForInput(at input: Int32) -> CIFormat { .RGBAh }
+    override class var outputFormat: CIFormat { .RGBAh }
+    override class var outputIsOpaque: Bool { false }
+
+    override class func roi(forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect {
+        outputRect
+    }
+
+    override class func process(
+        with inputs: [any CIImageProcessorInput]?,
+        arguments: [String: Any]?,
+        output: any CIImageProcessorOutput
+    ) throws {
+        guard let input = inputs?.first,
+              let inputTexture = input.metalTexture,
+              let outputTexture = output.metalTexture,
+              let commandBuffer = output.metalCommandBuffer,
+              let args = arguments?["args"] as? HighlightExtractArgs else {
+            return
+        }
+
+        let pipeline = try MetalShaderLibrary.shared.pipeline(for: .highlightExtract, device: commandBuffer.device)
+        var uniforms = HighlightExtractUniforms(
+            inputOriginX: Float(input.region.origin.x),
+            inputOriginY: Float(input.region.origin.y),
+            outputOriginX: Float(output.region.origin.x),
+            outputOriginY: Float(output.region.origin.y),
+            threshold: args.threshold,
+            kneeSoftness: args.kneeSoftness,
+            tintR: args.tintR,
+            tintG: args.tintG,
+            tintB: args.tintB,
+            intensity: args.intensity
+        )
+
+        dispatchComputeKernel(
+            pipeline: pipeline,
+            commandBuffer: commandBuffer,
+            inputTexture: inputTexture,
+            outputTexture: outputTexture
+        ) { encoder in
+            encoder.setBytes(&uniforms, length: MemoryLayout<HighlightExtractUniforms>.stride, index: 0)
+        }
+    }
+}
+
+// MARK: - CIImageProcessorKernel 3: Lens Optics, Chromatic Aberration, Flash Falloff & Vignette
+
+struct LensOpticsArgs: Sendable {
+    let fullExtent: CGRect
+    let caMaxShiftPixels: Float
+    let edgeSoftness: Float
+    let vignetteIntensity: Float
+    let vignetteFalloff: Float
+    let flashFalloffStrength: Float
+    let flashSpecularBoost: Float
+}
+
+final class LensOpticsProcessorKernel: CIImageProcessorKernel {
+    override class func formatForInput(at input: Int32) -> CIFormat { .RGBAh }
+    override class var outputFormat: CIFormat { .RGBAh }
+    override class var outputIsOpaque: Bool { false }
+
+    override class func roi(forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect {
+        guard let args = arguments?["args"] as? LensOpticsArgs else { return outputRect }
+        let caMargin = CGFloat(ceil(args.caMaxShiftPixels * 1.5))
+        let blurMargin: CGFloat = args.edgeSoftness > 0.01 ? 6.0 : 0.0
+        let totalMargin = max(caMargin, blurMargin)
+        return outputRect.insetBy(dx: -totalMargin, dy: -totalMargin).intersection(args.fullExtent)
+    }
+
+    override class func process(
+        with inputs: [any CIImageProcessorInput]?,
+        arguments: [String: Any]?,
+        output: any CIImageProcessorOutput
+    ) throws {
+        guard let input = inputs?.first,
+              let inputTexture = input.metalTexture,
+              let outputTexture = output.metalTexture,
+              let commandBuffer = output.metalCommandBuffer,
+              let args = arguments?["args"] as? LensOpticsArgs else {
+            return
+        }
+
+        let pipeline = try MetalShaderLibrary.shared.pipeline(for: .lensOptics, device: commandBuffer.device)
+        var uniforms = LensOpticsUniforms(
+            fullOriginX: Float(args.fullExtent.origin.x),
+            fullOriginY: Float(args.fullExtent.origin.y),
+            fullWidth: Float(args.fullExtent.width),
+            fullHeight: Float(args.fullExtent.height),
+            inputOriginX: Float(input.region.origin.x),
+            inputOriginY: Float(input.region.origin.y),
+            outputOriginX: Float(output.region.origin.x),
+            outputOriginY: Float(output.region.origin.y),
+            caMaxShiftPixels: args.caMaxShiftPixels,
+            edgeSoftness: args.edgeSoftness,
+            vignetteIntensity: args.vignetteIntensity,
+            vignetteFalloff: args.vignetteFalloff,
+            flashFalloffStrength: args.flashFalloffStrength,
+            flashSpecularBoost: args.flashSpecularBoost
+        )
+
+        dispatchComputeKernel(
+            pipeline: pipeline,
+            commandBuffer: commandBuffer,
+            inputTexture: inputTexture,
+            outputTexture: outputTexture
+        ) { encoder in
+            encoder.setBytes(&uniforms, length: MemoryLayout<LensOpticsUniforms>.stride, index: 0)
+        }
+    }
+}
+
+// MARK: - CIImageProcessorKernel 4: Silver-Halide Film Grain & CCD Digital Noise
+
+struct GrainNoiseArgs: Sendable {
+    let fullExtent: CGRect
+    let grainModel: TextureProfile.GrainModel
+    let grainIntensity: Float
+    let grainCellPixels: Float
+    let grainRoughness: Float
+    let digitalNoiseIntensity: Float
+    let digitalChromaRatio: Float
+    let seed: Float
+}
+
+final class GrainNoiseProcessorKernel: CIImageProcessorKernel {
+    override class func formatForInput(at input: Int32) -> CIFormat { .RGBAh }
+    override class var outputFormat: CIFormat { .RGBAh }
+    override class var outputIsOpaque: Bool { false }
+
+    override class func roi(forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect {
+        outputRect
+    }
+
+    override class func process(
+        with inputs: [any CIImageProcessorInput]?,
+        arguments: [String: Any]?,
+        output: any CIImageProcessorOutput
+    ) throws {
+        guard let input = inputs?.first,
+              let inputTexture = input.metalTexture,
+              let outputTexture = output.metalTexture,
+              let commandBuffer = output.metalCommandBuffer,
+              let args = arguments?["args"] as? GrainNoiseArgs else {
+            return
+        }
+
+        let modelCode: Int32 = switch args.grainModel {
+        case .none: 0
+        case .silverHalideColor: 1
+        case .silverHalideMonochrome: 2
+        case .ccdDigitalNoise: 3
+        }
+
+        let pipeline = try MetalShaderLibrary.shared.pipeline(for: .grainNoise, device: commandBuffer.device)
+        var uniforms = GrainNoiseUniforms(
+            fullOriginX: Float(args.fullExtent.origin.x),
+            fullOriginY: Float(args.fullExtent.origin.y),
+            fullWidth: Float(args.fullExtent.width),
+            fullHeight: Float(args.fullExtent.height),
+            inputOriginX: Float(input.region.origin.x),
+            inputOriginY: Float(input.region.origin.y),
+            outputOriginX: Float(output.region.origin.x),
+            outputOriginY: Float(output.region.origin.y),
+            grainModel: modelCode,
+            grainIntensity: args.grainIntensity,
+            grainCellPixels: args.grainCellPixels,
+            grainRoughness: args.grainRoughness,
+            digitalNoiseIntensity: args.digitalNoiseIntensity,
+            digitalChromaRatio: args.digitalChromaRatio,
+            seed: args.seed
+        )
+
+        dispatchComputeKernel(
+            pipeline: pipeline,
+            commandBuffer: commandBuffer,
+            inputTexture: inputTexture,
+            outputTexture: outputTexture
+        ) { encoder in
+            encoder.setBytes(&uniforms, length: MemoryLayout<GrainNoiseUniforms>.stride, index: 0)
+        }
+    }
+}

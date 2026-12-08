@@ -1,0 +1,106 @@
+import CoreImage
+import CoreVideo
+import Foundation
+import GrainyCore
+import os
+
+/// Wraps a CVPixelBuffer handed off from AVCaptureVideoDataOutput to the Metal live renderer.
+public struct SendablePixelBuffer: @unchecked Sendable {
+    public let buffer: CVPixelBuffer
+    public let isMirrored: Bool
+    public let timestamp: CFTimeInterval
+
+    public init(buffer: CVPixelBuffer, isMirrored: Bool, timestamp: CFTimeInterval) {
+        self.buffer = buffer
+        self.isMirrored = isMirrored
+        self.timestamp = timestamp
+    }
+}
+
+/// Phase 3+ GPU live frame filter extension point.
+public protocol LiveFrameFiltering: Sendable {
+    func renderLiveFrame(_ input: CIImage, profile: CameraProfile, recipe: CameraRecipe?) -> CIImage
+}
+
+/// Identity filter used when simulation engine is detached.
+public struct PassThroughLiveFrameFilter: LiveFrameFiltering {
+    public init() {}
+
+    public func renderLiveFrame(_ input: CIImage, profile: CameraProfile, recipe: CameraRecipe?) -> CIImage {
+        input
+    }
+}
+
+/// Thread-safe, lock-protected frame box bridging AVCaptureVideoDataOutput and MetalCameraPreviewView.
+public final class LiveFrameStore: Sendable {
+    public struct Snapshot: Sendable {
+        public let frame: SendablePixelBuffer?
+        public let generation: UInt64
+        public let activeProfile: CameraProfile?
+        public let activeRecipe: CameraRecipe?
+        public let filter: any LiveFrameFiltering
+    }
+
+    private struct State: Sendable {
+        var latestFrame: SendablePixelBuffer?
+        var generation: UInt64 = 0
+        var activeProfile: CameraProfile?
+        var activeRecipe: CameraRecipe?
+        var filter: any LiveFrameFiltering
+    }
+
+    private let lock: OSAllocatedUnfairLock<State>
+
+    public init(filter: any LiveFrameFiltering = PassThroughLiveFrameFilter()) {
+        self.lock = OSAllocatedUnfairLock(
+            initialState: State(latestFrame: nil, generation: 0, activeProfile: nil, activeRecipe: nil, filter: filter)
+        )
+    }
+
+    public func updateFrame(_ frame: SendablePixelBuffer) {
+        lock.withLock { state in
+            state.latestFrame = frame
+            state.generation &+= 1
+        }
+    }
+
+    public func updateActiveProfile(_ profile: CameraProfile) {
+        lock.withLock { state in
+            state.activeProfile = profile
+            state.generation &+= 1
+        }
+    }
+
+    public func updateActiveRecipe(_ recipe: CameraRecipe?) {
+        lock.withLock { state in
+            state.activeRecipe = recipe
+            state.generation &+= 1
+        }
+    }
+
+    public func updateFilter(_ filter: any LiveFrameFiltering) {
+        lock.withLock { state in
+            state.filter = filter
+            state.generation &+= 1
+        }
+    }
+
+    public func clearFrame() {
+        lock.withLock { state in
+            state.latestFrame = nil
+            state.generation &+= 1
+        }
+    }
+
+    public func snapshot() -> Snapshot {
+        lock.withLock { state in
+            Snapshot(
+                frame: state.latestFrame,
+                generation: state.generation,
+                activeProfile: state.activeProfile,
+                activeRecipe: state.activeRecipe,
+                filter: state.filter
+            )
+        }
+    }
+}
