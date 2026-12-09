@@ -1,3 +1,4 @@
+import Foundation
 import GrainyCore
 import SwiftUI
 

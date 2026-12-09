@@ -97,7 +97,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
     }
 
     public func stopSession() async {
-        await withCheckedContinuation { continuation in
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             sessionQueue.async { [weak self] in
                 guard let self else {
                     continuation.resume()
@@ -160,7 +160,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
     }
 
     public func setExposureBias(_ ev: Float) async throws {
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             sessionQueue.async { [weak self] in
                 guard let self, let device = self.activeDevice else {
                     continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
@@ -180,7 +180,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
     }
 
     public func focusAndExpose(at normalizedPoint: NormalizedPoint) async throws {
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             sessionQueue.async { [weak self] in
                 guard let self, let device = self.activeDevice else {
                     continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
@@ -269,8 +269,9 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
                     requestedFlashOn: settings.flashMode == .on,
                     continuation: continuation
                 ) { [weak self] finishedID in
-                    self?.sessionQueue.async {
-                        self?.inFlightProcessors.removeValue(forKey: finishedID)
+                    guard let strongSelf = self else { return }
+                    strongSelf.sessionQueue.async {
+                        strongSelf.inFlightProcessors.removeValue(forKey: finishedID)
                     }
                 }
 
@@ -481,8 +482,9 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
             object: nil,
             queue: nil
         ) { [weak self] _ in
-            self?.sessionQueue.async {
-                guard let device = self?.activeDevice else { return }
+            guard let strongSelf = self else { return }
+            strongSelf.sessionQueue.async {
+                guard let device = strongSelf.activeDevice else { return }
                 do {
                     try device.lockForConfiguration()
                     defer { device.unlockForConfiguration() }

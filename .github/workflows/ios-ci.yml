@@ -64,16 +64,23 @@ jobs:
 
       - name: Build & Run Unit Tests (iOS Simulator)
         run: |
-          xcodebuild test \
+          set -o pipefail
+          if ! xcodebuild test \
             -project GRAINY.xcodeproj \
             -scheme GRAINY \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log; then
+            echo ""
+            echo "================ COMPILER / TEST ERRORS ================"
+            grep -n -E "(: error:|fatal error:|Test Case .* failed|Testing failed)" test.log | tail -n 100 || true
+            echo "========================================================"
+            exit 1
+          fi
 
       - name: Build Unsigned iOS App & Package IPA (iPhone ARM64)
         run: |
           set -euo pipefail
-          xcodebuild build \
+          if ! xcodebuild build \
             -project GRAINY.xcodeproj \
             -scheme GRAINY \
             -configuration Release \
@@ -82,7 +89,13 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ipa-build.log; then
+            echo ""
+            echo "================ IPA BUILD ERRORS ================"
+            grep -n -E "(: error:|fatal error:)" ipa-build.log | tail -n 100 || true
+            echo "=================================================="
+            exit 1
+          fi
 
           rm -rf build/ipa build/GRAINY-unsigned.ipa
           mkdir -p build/ipa/Payload

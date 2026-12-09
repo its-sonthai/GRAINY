@@ -138,7 +138,7 @@ public actor SupabaseExploreFeedService: ExploreFeedServicing {
     }
 }
 
-private struct RemoteEditorialStoryRow: Decodable {
+private struct RemoteEditorialStoryRow: Decodable, Sendable {
     let id: String
     let kicker: String
     let title: String
@@ -164,7 +164,7 @@ private struct RemoteEditorialStoryRow: Decodable {
     }
 }
 
-private struct RemoteCuratedRecipeRow: Decodable {
+private struct RemoteCuratedRecipeRow: Decodable, Sendable {
     let id: String
     let title: String
     let subtitle: String
@@ -207,7 +207,7 @@ private struct RemoteCuratedRecipeRow: Decodable {
     }
 }
 
-private struct RemoteCameraReleaseRow: Decodable {
+private struct RemoteCameraReleaseRow: Decodable, Sendable {
     let id: String
     let camera_id: String
     let title: String

@@ -15,7 +15,7 @@ public final class MetalShaderLibrary: @unchecked Sendable {
 
     public static let shared = MetalShaderLibrary()
 
-    private struct CacheState {
+    private struct CacheState: @unchecked Sendable {
         var librariesByDevice: [ObjectIdentifier: any MTLLibrary] = [:]
         var pipelinesByKey: [String: any MTLComputePipelineState] = [:]
     }
