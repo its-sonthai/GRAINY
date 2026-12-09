@@ -29,6 +29,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
     private var notificationObservers: [any NSObjectProtocol] = []
 
     private let stateHandlerLock = OSAllocatedUnfairLock<(@Sendable (CameraSessionState) -> Void)?>(initialState: nil)
+    private let wideColorP3Lock = OSAllocatedUnfairLock<Bool>(initialState: false)
 
     public init(frameStore: LiveFrameStore = LiveFrameStore()) {
         self.frameStore = frameStore
@@ -389,6 +390,12 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
+            // Keep live 8-bit BGRA preview strictly SDR so Core Image linear-light simulation
+            // never receives HDR/EDR-boosted preview frames that blow out highlights.
+            if device.activeFormat.isVideoHDRSupported, device.activeColorSpace != .HLG_BT2020 {
+                device.automaticallyAdjustsVideoHDREnabled = false
+                device.isVideoHDREnabled = false
+            }
             let targetWideZoom = CGFloat(wideBaselineZoomFactor)
             if targetWideZoom >= device.minAvailableVideoZoomFactor,
                targetWideZoom <= device.maxAvailableVideoZoomFactor {
@@ -400,9 +407,13 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
             if device.isExposureModeSupported(.continuousAutoExposure) {
                 device.exposureMode = .continuousAutoExposure
             }
+            device.setExposureTargetBias(0.0, completionHandler: nil)
         } catch {
             AppLogger.camera.error("Device optics init warning: \(error.localizedDescription)")
         }
+
+        let isP3 = (device.activeColorSpace == .P3_D65)
+        wideColorP3Lock.withLock { $0 = isP3 }
     }
 
     private func applyZoomOnQueue(displayFactor: Double) throws -> Double {
@@ -526,11 +537,13 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         let fallbackRotation = abs(connection.videoRotationAngle - 90) > 1 ? 90 : 0
+        let isWideColor = wideColorP3Lock.withLock { $0 }
         let frame = SendablePixelBuffer(
             buffer: pixelBuffer,
             isMirrored: connection.isVideoMirrored,
             timestamp: timestamp,
-            rotationCorrectionDegrees: fallbackRotation
+            rotationCorrectionDegrees: fallbackRotation,
+            isWideColorP3: isWideColor
         )
         frameStore.updateFrame(frame)
     }

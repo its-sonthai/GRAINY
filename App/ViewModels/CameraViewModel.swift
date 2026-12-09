@@ -203,6 +203,13 @@ public final class CameraViewModel {
         sessionState = newState
     }
 
+    /// Delta sent to hardware AVCaptureDevice exposure metering so the film profile's own
+    /// calibrated exposureEV is applied once in the GPU shader rather than doubled in hardware.
+    private var hardwareExposureBiasDelta: Float {
+        let baselineEV = Double(activeRecipe?.exposure ?? activeCamera.toneResponse.exposureEV)
+        return Float(exposureBiasEV - baselineEV)
+    }
+
     private func startCameraSession() async {
         sessionState = .configuring
         do {
@@ -212,7 +219,7 @@ public final class CameraViewModel {
             sessionState = .running
             statusNotice = nil
             await cameraService.updateActiveProfile(activeCamera)
-            try? await cameraService.setExposureBias(Float(exposureBiasEV))
+            try? await cameraService.setExposureBias(hardwareExposureBiasDelta)
         } catch let error as GrainyError {
             switch error {
             case .cameraHardwareUnavailable:
@@ -261,7 +268,7 @@ public final class CameraViewModel {
         let service = cameraService
         let analytics = analyticsService
         let cameraID = profile.id
-        let ev = Float(exposureBiasEV)
+        let ev = hardwareExposureBiasDelta
         let isRunning = (sessionState == .running)
 
         Task {
@@ -300,7 +307,7 @@ public final class CameraViewModel {
         let service = cameraService
         let analytics = analyticsService
         let cameraID = baseProfile.id
-        let ev = Float(exposureBiasEV)
+        let ev = hardwareExposureBiasDelta
         let isRunning = (sessionState == .running)
 
         Task {
@@ -317,8 +324,13 @@ public final class CameraViewModel {
         activeRecipe = nil
         exposureBiasEV = Double(activeCamera.toneResponse.exposureEV)
         let service = cameraService
+        let ev = hardwareExposureBiasDelta
+        let isRunning = (sessionState == .running)
         Task {
             await service.updateActiveRecipe(nil)
+            if isRunning {
+                try? await service.setExposureBias(ev)
+            }
         }
     }
 
@@ -349,9 +361,9 @@ public final class CameraViewModel {
         exposureBiasEV = ev
         guard sessionState == .running else { return }
         let service = cameraService
-        let clampedEV = Float(ev)
+        let hardwareEV = hardwareExposureBiasDelta
         Task {
-            try? await service.setExposureBias(clampedEV)
+            try? await service.setExposureBias(hardwareEV)
         }
     }
 

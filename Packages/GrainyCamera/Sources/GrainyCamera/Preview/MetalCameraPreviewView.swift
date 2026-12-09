@@ -7,6 +7,7 @@ import OSLog
 import SwiftUI
 
 #if canImport(UIKit)
+import QuartzCore
 import UIKit
 
 /// GPU-backed Metal viewfinder streaming CVPixelBuffers through an Extended Linear Display P3 CIContext.
@@ -34,6 +35,7 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
         view.clearColor = MTLClearColor(red: 0.078, green: 0.075, blue: 0.071, alpha: 1.0)
         view.contentMode = .scaleAspectFill
         view.clipsToBounds = true
+        (view.layer as? CAMetalLayer)?.colorspace = context.coordinator.displayP3ColorSpace
         return view
     }
 
@@ -44,9 +46,10 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
     @MainActor
     public final class Coordinator: NSObject, MTKViewDelegate {
         let device: (any MTLDevice)?
+        let displayP3ColorSpace: CGColorSpace
+        private let sRGBColorSpace: CGColorSpace
         private let commandQueue: (any MTLCommandQueue)?
         private let ciContext: CIContext?
-        private let displayP3ColorSpace: CGColorSpace
         private let frameStore: LiveFrameStore
         private var lastRenderedGeneration: UInt64 = 0
 
@@ -57,6 +60,7 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
             let queue = metalDevice?.makeCommandQueue()
             self.commandQueue = queue
             self.displayP3ColorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+            self.sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
             if let queue {
                 let linearP3 = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
@@ -92,7 +96,14 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                 return
             }
 
-            var ciImage = CIImage(cvPixelBuffer: frame.buffer)
+            // Explicitly tag incoming 8-bit 32BGRA buffers with their capture color space (Display P3 or sRGB)
+            // so Core Image always gamma-decodes into Extended Linear Display P3 before Metal simulation.
+            // Without an explicit tag, untagged CVPixelBuffers bypass linearization and suffer double-gamma blowout.
+            let inputColorSpace = frame.isWideColorP3 ? displayP3ColorSpace : sRGBColorSpace
+            var ciImage = CIImage(
+                cvPixelBuffer: frame.buffer,
+                options: [.colorSpace: inputColorSpace]
+            )
             if frame.rotationCorrectionDegrees == 90 {
                 ciImage = ciImage.oriented(.right)
             }
