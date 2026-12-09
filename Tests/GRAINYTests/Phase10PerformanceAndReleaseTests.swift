@@ -279,6 +279,6 @@ final class Phase10PerformanceAndReleaseTests: XCTestCase {
 
         // Placeholder secrets must never activate live backends
         XCTAssertNil(RevenueCatConfiguration.loadFromBundle(.main))
-        XCTAssertNil(SupabaseConfiguration.loadFromBundle(.main))
+        XCTAssertNil(SupabaseConfiguration.fromBundle(.main))
     }
 }
