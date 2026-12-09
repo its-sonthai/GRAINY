@@ -20,6 +20,7 @@ struct CameraScreen: View {
     let onOpenGallery: () -> Void
     let onOpenGalleryRolls: () -> Void
     let makeLabViewModel: () -> CameraLabViewModel
+    var onOpenPaywall: (PaywallContext) -> Void = { _ in }
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -99,6 +100,10 @@ struct CameraScreen: View {
                 onOpenCameraLab: {
                     viewModel.isCameraSwitcherPresented = false
                     viewModel.isCameraLabPresented = true
+                },
+                onOpenPaywall: { context in
+                    viewModel.isCameraSwitcherPresented = false
+                    onOpenPaywall(context)
                 }
             )
             .presentationDetents([.medium, .large])
@@ -134,7 +139,11 @@ struct CameraScreen: View {
                 onUseRecipeInCamera: { recipe in
                     viewModel.selectCustomRecipe(recipe)
                 },
-                onPhotoReRendered: nil
+                onPhotoReRendered: nil,
+                onOpenPaywall: { context in
+                    viewModel.isCameraLabPresented = false
+                    onOpenPaywall(context)
+                }
             )
         }
         .sheet(isPresented: $viewModel.isFilmRollSheetPresented) {
@@ -150,6 +159,10 @@ struct CameraScreen: View {
                 },
                 onOpenRollDetail: { roll in
                     inspectedRoll = roll
+                },
+                onOpenPaywall: { context in
+                    viewModel.isFilmRollSheetPresented = false
+                    onOpenPaywall(context)
                 }
             )
             .presentationDetents([.large])

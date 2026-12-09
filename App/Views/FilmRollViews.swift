@@ -15,6 +15,7 @@ struct FilmRollLoadSheet: View {
     let onRollLoaded: (FilmRoll) -> Void
     let onUnloadActiveRoll: () -> Void
     let onOpenRollDetail: (FilmRoll) -> Void
+    var onOpenPaywall: (PaywallContext) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -156,7 +157,11 @@ struct FilmRollLoadSheet: View {
                         let isUnlocked = viewModel.canSelectCapacity(capacity)
                         Button {
                             GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                            viewModel.selectedCapacity = capacity
+                            if isUnlocked {
+                                viewModel.selectedCapacity = capacity
+                            } else {
+                                onOpenPaywall(.advancedFilmRoll)
+                            }
                         } label: {
                             HStack(spacing: 5) {
                                 Text(capacity.displayLabel)
@@ -274,6 +279,31 @@ struct FilmRollLoadSheet: View {
                     .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
             )
             .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+
+            if !viewModel.canEnableBlindMode {
+                Button {
+                    onOpenPaywall(.advancedFilmRoll)
+                } label: {
+                    HStack {
+                        Text("UNLOCK 24 / 36 EXP ROLLS & DARKROOM LOCK")
+                            .font(GrainyTypography.instrumentSmall)
+                            .tracking(0.8)
+                            .foregroundStyle(GrainyColors.meterAmber)
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(GrainyColors.meterAmber)
+                    }
+                    .padding(12)
+                    .background(GrainyColors.charcoalElevated)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
+                            .strokeBorder(GrainyColors.meterAmber.opacity(0.45), lineWidth: 0.75)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                }
+                .buttonStyle(.plain)
+            }
 
             Button {
                 if let loaded = viewModel.createAndLoadRoll() {

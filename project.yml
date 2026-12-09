@@ -34,6 +34,8 @@ packages:
     path: Packages/GrainyAuth
   GrainyAnalytics:
     path: Packages/GrainyAnalytics
+  GrainyMonetization:
+    path: Packages/GrainyMonetization
 
 targets:
   GRAINY:
@@ -70,6 +72,7 @@ targets:
       - package: GrainyImaging
       - package: GrainyAuth
       - package: GrainyAnalytics
+      - package: GrainyMonetization
 
   GRAINYTests:
     type: bundle.unit-test
@@ -93,6 +96,7 @@ targets:
       - package: GrainyImaging
       - package: GrainyAuth
       - package: GrainyAnalytics
+      - package: GrainyMonetization
       - package: GrainyUI
 
 schemes:

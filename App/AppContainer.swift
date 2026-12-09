@@ -5,6 +5,7 @@ import GrainyCamera
 import GrainyCameraCatalog
 import GrainyCore
 import GrainyImaging
+import GrainyMonetization
 import GrainyStorage
 import Observation
 
@@ -40,9 +41,18 @@ public enum RootTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
 @MainActor
 public final class AppRouter {
     public var selectedTab: RootTab = .camera
+    public var activePaywallContext: PaywallContext? = nil
 
     public init(initialTab: RootTab = .camera) {
         self.selectedTab = initialTab
+    }
+
+    public func presentPaywall(_ context: PaywallContext = .generalMembership) {
+        activePaywallContext = context
+    }
+
+    public func dismissPaywall() {
+        activePaywallContext = nil
     }
 
     public func openCamera() {
@@ -101,7 +111,7 @@ public final class AppContainer {
         rollStore: (any FilmRollRecordStoring)? = nil,
         photoExporter: any PhotoLibraryExporting = PhotoLibraryExporter(),
         contactSheetRenderer: any ContactSheetRendering = ContactSheetRenderer(),
-        entitlementService: any EntitlementServicing = Phase1EntitlementService(),
+        entitlementService: (any EntitlementServicing)? = nil,
         authService: (any AuthServicing)? = nil,
         cloudRecipeSync: (any CloudRecipeSyncing)? = nil,
         exploreFeedService: any ExploreFeedServicing = SupabaseExploreFeedService(),
@@ -112,6 +122,7 @@ public final class AppContainer {
         let resolvedAuthService = authService ?? defaultSupabaseAuth
         let resolvedCloudSync: (any CloudRecipeSyncing)? = cloudRecipeSync ?? (resolvedAuthService as? any CloudRecipeSyncing)
         let resolvedAnalytics = analyticsService ?? GrainyAnalyticsService(isEnabled: settingsStore.settings.analyticsEnabled)
+        let resolvedEntitlements: any EntitlementServicing = entitlementService ?? RevenueCatEntitlementService()
 
         let resolvedSimulationService = simulationService ?? CameraSimulationEngine()
         let resolvedPreviewRenderer: (any CameraPreviewRendering)? = if let previewRenderer {
@@ -141,7 +152,7 @@ public final class AppContainer {
         self.rollStore = rollStore
         self.photoExporter = photoExporter
         self.contactSheetRenderer = contactSheetRenderer
-        self.entitlementService = entitlementService
+        self.entitlementService = resolvedEntitlements
         self.authService = resolvedAuthService
         self.cloudRecipeSync = resolvedCloudSync
         self.exploreFeedService = exploreFeedService
@@ -158,7 +169,7 @@ public final class AppContainer {
             photoStore: photoStore,
             recipeStore: recipeStore,
             rollStore: rollStore,
-            entitlementService: entitlementService,
+            entitlementService: resolvedEntitlements,
             analyticsService: resolvedAnalytics,
             settingsStore: settingsStore
         )
@@ -173,7 +184,7 @@ public final class AppContainer {
             photoVault: photoVault,
             photoExporter: photoExporter,
             contactSheetRenderer: contactSheetRenderer,
-            entitlementService: entitlementService,
+            entitlementService: resolvedEntitlements,
             analyticsService: resolvedAnalytics
         )
 
@@ -183,18 +194,18 @@ public final class AppContainer {
             rollStore: rollStore,
             photoExporter: photoExporter,
             catalogService: catalogService,
-            entitlementService: entitlementService,
+            entitlementService: resolvedEntitlements,
             analyticsService: resolvedAnalytics
         )
         self.exploreViewModel = ExploreViewModel(
             catalogService: catalogService,
             exploreFeedService: exploreFeedService,
             recipeStore: recipeStore,
-            entitlementService: entitlementService
+            entitlementService: resolvedEntitlements
         )
         self.profileViewModel = ProfileViewModel(
             catalogService: catalogService,
-            entitlementService: entitlementService,
+            entitlementService: resolvedEntitlements,
             authService: resolvedAuthService,
             cloudRecipeSync: resolvedCloudSync,
             analyticsService: resolvedAnalytics,
@@ -252,5 +263,25 @@ public final class AppContainer {
             entitlementService: entitlementService,
             analyticsService: analyticsService
         )
+    }
+
+    /// Factory creating the editorial GRAINY Pro & Camera Pack paywall ViewModel.
+    public func makePaywallViewModel(context: PaywallContext) -> PaywallViewModel {
+        PaywallViewModel(
+            context: context,
+            entitlementService: entitlementService,
+            analyticsService: analyticsService,
+            onEntitlementsUpdated: { [weak self] in
+                await self?.refreshAllEntitlements()
+            }
+        )
+    }
+
+    /// Refreshes verified subscription & camera pack entitlements across every tab ViewModel.
+    public func refreshAllEntitlements() async {
+        await cameraViewModel.refreshEntitlements()
+        await filmRollViewModel.refresh()
+        await exploreViewModel.loadFeed()
+        await profileViewModel.loadAccountAndEntitlements()
     }
 }

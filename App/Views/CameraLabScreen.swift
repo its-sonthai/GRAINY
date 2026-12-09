@@ -12,6 +12,7 @@ struct CameraLabScreen: View {
     let hapticsEnabled: Bool
     let onUseRecipeInCamera: (CameraRecipe) -> Void
     let onPhotoReRendered: ((CapturedPhoto) -> Void)?
+    var onOpenPaywall: (PaywallContext) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     @State private var pickedPhotoItem: PhotosPickerItem? = nil
@@ -28,6 +29,33 @@ struct CameraLabScreen: View {
                     labStatusBanner(status)
                         .padding(.horizontal, GrainySpacing.md)
                         .padding(.top, GrainySpacing.xs)
+                }
+
+                if let remaining = viewModel.remainingFreeRecipeSlots, remaining == 0 {
+                    Button {
+                        onOpenPaywall(.cameraLabRecipeLimit)
+                    } label: {
+                        HStack {
+                            Text("FREE RECIPE QUOTA REACHED · UNLOCK UNLIMITED RECIPES")
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.meterAmber)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(GrainyColors.meterAmber)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(GrainyColors.charcoalElevated)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                .strokeBorder(GrainyColors.meterAmber.opacity(0.45), lineWidth: 0.75)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, GrainySpacing.md)
+                    .padding(.top, GrainySpacing.xs)
                 }
 
                 ScrollView {

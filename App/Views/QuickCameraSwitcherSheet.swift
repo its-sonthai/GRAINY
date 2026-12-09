@@ -10,6 +10,7 @@ struct QuickCameraSwitcherSheet: View {
     let onOpenCalibrationMatrix: () -> Void
     let onOpenCameraSpecs: () -> Void
     let onOpenCameraLab: () -> Void
+    var onOpenPaywall: (PaywallContext) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -46,8 +47,13 @@ struct QuickCameraSwitcherSheet: View {
                                 previewImageData: calibrationViewModel.simulatedImagesByCameraID[profile.id]
                             ) {
                                 GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
-                                viewModel.selectCamera(profile)
-                                dismiss()
+                                if viewModel.isCameraLocked(profile) {
+                                    let packID: String? = if case .cameraPack(let id) = profile.accessTier { id } else { nil }
+                                    onOpenPaywall(.lockedCamera(cameraName: profile.displayName, packID: packID))
+                                } else {
+                                    viewModel.selectCamera(profile)
+                                    dismiss()
+                                }
                             }
                         }
                     }

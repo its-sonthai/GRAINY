@@ -12,6 +12,7 @@ struct ProfileScreen: View {
     let onSelectCameraForShooting: (CameraProfile) -> Void
     let onSelectRecipeForShooting: (CameraRecipe) -> Void
     let makeLabViewModel: (CameraRecipe?) -> CameraLabViewModel
+    var onOpenPaywall: (PaywallContext) -> Void = { _ in }
 
     @State private var activeLabRecipe: CameraRecipe? = nil
     @State private var isLabPresented: Bool = false
@@ -56,7 +57,8 @@ struct ProfileScreen: View {
                     viewModel: makeLabViewModel(activeLabRecipe),
                     hapticsEnabled: hapticsEnabled,
                     onUseRecipeInCamera: onSelectRecipeForShooting,
-                    onPhotoReRendered: nil
+                    onPhotoReRendered: nil,
+                    onOpenPaywall: onOpenPaywall
                 )
             }
             .confirmationDialog(
@@ -197,9 +199,24 @@ struct ProfileScreen: View {
 
             HStack(spacing: 10) {
                 Button {
+                    GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
+                    onOpenPaywall(.generalMembership)
+                } label: {
+                    Text(viewModel.subscriptionState.isProActive ? "VIEW PRO MEMBERSHIP" : "UPGRADE TO GRAINY PRO")
+                        .font(GrainyTypography.instrumentSmall)
+                        .tracking(0.9)
+                        .foregroundStyle(GrainyColors.charcoalPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(GrainyColors.ivoryPrimary)
+                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                }
+                .buttonStyle(.plain)
+
+                Button {
                     Task { await viewModel.restorePurchases() }
                 } label: {
-                    Text("RESTORE PURCHASES")
+                    Text("RESTORE")
                         .font(GrainyTypography.instrumentSmall)
                         .tracking(0.9)
                         .foregroundStyle(GrainyColors.ivoryPrimary)

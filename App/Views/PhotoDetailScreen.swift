@@ -11,6 +11,7 @@ struct PhotoDetailScreen: View {
     let onShootWithCamera: (CameraProfile) -> Void
     let onShootWithRecipe: (CameraRecipe) -> Void
     let makeLabViewModelForPhoto: (CapturedPhoto) -> CameraLabViewModel
+    var onOpenPaywall: (PaywallContext) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     @State private var isLabPresented: Bool = false
@@ -93,9 +94,16 @@ struct PhotoDetailScreen: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $viewModel.isExportSheetPresented) {
-            PhotoExportSheet(viewModel: viewModel)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+            PhotoExportSheet(
+                viewModel: viewModel,
+                onOpenPaywall: { context in
+                    viewModel.isExportSheetPresented = false
+                    dismiss()
+                    onOpenPaywall(context)
+                }
+            )
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
         }
         .fullScreenCover(isPresented: $isLabPresented) {
             if let photo = viewModel.currentPhoto {
@@ -108,6 +116,11 @@ struct PhotoDetailScreen: View {
                     },
                     onPhotoReRendered: { _ in
                         Task { await viewModel.loadCurrentPhotoDetails() }
+                    },
+                    onOpenPaywall: { context in
+                        isLabPresented = false
+                        dismiss()
+                        onOpenPaywall(context)
                     }
                 )
             }
@@ -524,6 +537,7 @@ private struct AlbumPickerSheet: View {
 
 private struct PhotoExportSheet: View {
     @Bindable var viewModel: PhotoDetailViewModel
+    let onOpenPaywall: (PaywallContext) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -549,9 +563,13 @@ private struct PhotoExportSheet: View {
                     subtitle: "Untouched 12MP–48MP sensor dimensions · GRAINY Pro",
                     isLocked: !viewModel.subscriptionState.isProActive
                 ) {
-                    Task {
-                        await viewModel.exportCurrentPhoto(variant: .processedFullResolution)
-                        dismiss()
+                    if !viewModel.subscriptionState.isProActive {
+                        onOpenPaywall(.highResolutionExport)
+                    } else {
+                        Task {
+                            await viewModel.exportCurrentPhoto(variant: .processedFullResolution)
+                            dismiss()
+                        }
                     }
                 }
 

@@ -328,9 +328,34 @@ public protocol RecipeRecordStoring: AnyObject {
 
 /// Phase 9+ RevenueCat subscription & pack entitlement boundary.
 public protocol EntitlementServicing: Sendable {
+    var isMonetizationConfigured: Bool { get }
     func currentState() async -> SubscriptionState
     func refreshEntitlements() async throws -> SubscriptionState
     func restorePurchases() async throws -> SubscriptionState
+    func fetchOfferings() async -> MonetizationOfferingsSnapshot
+    func purchase(productID: String) async throws -> PurchaseOutcome
+    func syncAccountIdentity(userID: String?) async -> SubscriptionState
+}
+
+public extension EntitlementServicing {
+    var isMonetizationConfigured: Bool { false }
+
+    func fetchOfferings() async -> MonetizationOfferingsSnapshot {
+        MonetizationOfferingsSnapshot(
+            subscriptions: [],
+            cameraPacks: [],
+            isStoreConfigured: false,
+            isLiveStorePricing: false
+        )
+    }
+
+    func purchase(productID: String) async throws -> PurchaseOutcome {
+        throw GrainyError.entitlementVerificationUnavailable
+    }
+
+    func syncAccountIdentity(userID: String?) async -> SubscriptionState {
+        await currentState()
+    }
 }
 
 /// Credential material captured from Sign in with Apple and passed into AuthServicing.

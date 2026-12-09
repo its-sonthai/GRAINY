@@ -1,3 +1,4 @@
+import GrainyCore
 import GrainyUI
 import SwiftUI
 
@@ -29,6 +30,9 @@ struct RootTabView: View {
                                 baseCamera: container.cameraViewModel.activeCamera,
                                 initialRecipe: container.cameraViewModel.activeRecipe
                             )
+                        },
+                        onOpenPaywall: { context in
+                            container.router.presentPaywall(context)
                         }
                     )
                 case .gallery:
@@ -50,6 +54,9 @@ struct RootTabView: View {
                         },
                         makeLabViewModelForPhoto: { photo in
                             container.makeCameraLabViewModel(targetPhoto: photo)
+                        },
+                        onOpenPaywall: { context in
+                            container.router.presentPaywall(context)
                         }
                     )
                 case .explore:
@@ -76,6 +83,9 @@ struct RootTabView: View {
                         },
                         makeLabViewModel: { recipe in
                             container.makeCameraLabViewModel(initialRecipe: recipe)
+                        },
+                        onOpenPaywall: { context in
+                            container.router.presentPaywall(context)
                         }
                     )
                 }
@@ -95,6 +105,18 @@ struct RootTabView: View {
         }
         .background(isDarkroom ? GrainyColors.charcoalPrimary : GrainyColors.paperPrimary)
         .preferredColorScheme(isDarkroom ? .dark : .light)
+        .sheet(
+            item: Binding(
+                get: { container.router.activePaywallContext },
+                set: { container.router.activePaywallContext = $0 }
+            )
+        ) { context in
+            PaywallScreen(
+                viewModel: container.makePaywallViewModel(context: context),
+                calibrationViewModel: container.calibrationViewModel,
+                hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled
+            )
+        }
     }
 }
 

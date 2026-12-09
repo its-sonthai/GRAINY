@@ -17,6 +17,7 @@ struct GalleryScreen: View {
     let onSelectCameraForShooting: (CameraProfile) -> Void
     let onSelectRecipeForShooting: (CameraRecipe) -> Void
     let makeLabViewModelForPhoto: (CapturedPhoto) -> CameraLabViewModel
+    var onOpenPaywall: (PaywallContext) -> Void = { _ in }
 
     @Query(sort: \CapturedPhotoEntity.createdAt, order: .reverse)
     private var photoEntities: [CapturedPhotoEntity]
@@ -77,7 +78,11 @@ struct GalleryScreen: View {
                     hapticsEnabled: hapticsEnabled,
                     onShootWithCamera: onSelectCameraForShooting,
                     onShootWithRecipe: onSelectRecipeForShooting,
-                    makeLabViewModelForPhoto: makeLabViewModelForPhoto
+                    makeLabViewModelForPhoto: makeLabViewModelForPhoto,
+                    onOpenPaywall: { context in
+                        activeViewerSession = nil
+                        onOpenPaywall(context)
+                    }
                 )
             }
             .sheet(isPresented: $isLoadRollSheetPresented) {
@@ -89,7 +94,11 @@ struct GalleryScreen: View {
                         onLoadRollInCamera(loadedRoll)
                     },
                     onUnloadActiveRoll: {},
-                    onOpenRollDetail: { _ in }
+                    onOpenRollDetail: { _ in },
+                    onOpenPaywall: { context in
+                        isLoadRollSheetPresented = false
+                        onOpenPaywall(context)
+                    }
                 )
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)

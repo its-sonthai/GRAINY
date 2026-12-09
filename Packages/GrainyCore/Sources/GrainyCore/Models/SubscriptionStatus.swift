@@ -67,6 +67,139 @@ public struct SubscriptionState: Codable, Hashable, Sendable {
     public var canUseBlindFilmRoll: Bool {
         isProActive
     }
+
+    /// Full native 12MP-48MP sensor export without 2400px standard downscaling requires GRAINY Pro.
+    public var canExportFullResolution: Bool {
+        isProActive
+    }
+}
+
+/// Editorial context describing why the user opened the Paywall so messaging highlights photographic craft.
+public enum PaywallContext: Hashable, Sendable, Identifiable {
+    case generalMembership
+    case lockedCamera(cameraName: String, packID: String?)
+    case cameraLabRecipeLimit
+    case advancedFilmRoll
+    case highResolutionExport
+
+    public var id: String {
+        switch self {
+        case .generalMembership: "general"
+        case .lockedCamera(let name, let pack): "camera-\(name)-\(pack ?? "pro")"
+        case .cameraLabRecipeLimit: "lab-limit"
+        case .advancedFilmRoll: "film-roll"
+        case .highResolutionExport: "full-res-export"
+        }
+    }
+
+    public var editorialKicker: String {
+        switch self {
+        case .generalMembership: "GRAINY PRO MEMBERSHIP"
+        case .lockedCamera: "COLLECTOR'S CAMERA BAG"
+        case .cameraLabRecipeLimit: "DARKROOM RECIPE ARCHIVE"
+        case .advancedFilmRoll: "ADVANCED FILM ROLLS"
+        case .highResolutionExport: "PRINT-GRADE RESOLUTION"
+        }
+    }
+
+    public var editorialHeadline: String {
+        switch self {
+        case .generalMembership:
+            "Every Camera Tells a Different Story."
+        case .lockedCamera(let cameraName, _):
+            "Shoot With \(cameraName) & the Complete Collection."
+        case .cameraLabRecipeLimit:
+            "Build an Unlimited Personal Film Recipe Library."
+        case .advancedFilmRoll:
+            "Load Full 24 & 36-Exposure Rolls With Darkroom Lock."
+        case .highResolutionExport:
+            "Preserve Every 12MP–48MP Grain & Highlight Detail."
+        }
+    }
+
+    public var editorialSubheadline: String {
+        switch self {
+        case .generalMembership:
+            "Unlock every virtual film body, CCD compact, experimental optic, unlimited Camera Lab recipes, 36-exposure Blind Rolls, and full native Display P3 exports."
+        case .lockedCamera:
+            "Collect individual camera packs or unlock the entire expanding catalog with GRAINY Pro."
+        case .cameraLabRecipeLimit:
+            "Your Free tier includes \(SubscriptionState.freeTierCustomRecipeLimit) custom recipes. Upgrade to craft, duplicate, and cloud-sync unlimited stocks."
+        case .advancedFilmRoll:
+            "Experience true analog discipline: seal your roll in Blind Mode until the final 24th or 36th frame, then develop a full high-res contact sheet."
+        case .highResolutionExport:
+            "Export untouched native sensor dimensions in Display P3 with full EXIF metadata for archival prints and large displays."
+        }
+    }
+}
+
+public enum MonetizationProductKind: Codable, Hashable, Sendable {
+    case monthlySubscription
+    case annualSubscription
+    case cameraPack(packID: String)
+}
+
+/// Display-ready subscription or individual camera pack offering surfaced on the Paywall.
+public struct MonetizationOfferingItem: Identifiable, Codable, Hashable, Sendable {
+    public let id: String
+    public let packageIdentifier: String
+    public let title: String
+    public let subtitle: String
+    public let displayPrice: String
+    public let billingPeriodLabel: String
+    public let badgeText: String?
+    public let kind: MonetizationProductKind
+    public let highlights: [String]
+    public let isStorePurchasable: Bool
+
+    public init(
+        id: String,
+        packageIdentifier: String,
+        title: String,
+        subtitle: String,
+        displayPrice: String,
+        billingPeriodLabel: String,
+        badgeText: String? = nil,
+        kind: MonetizationProductKind,
+        highlights: [String] = [],
+        isStorePurchasable: Bool = false
+    ) {
+        self.id = id
+        self.packageIdentifier = packageIdentifier
+        self.title = title
+        self.subtitle = subtitle
+        self.displayPrice = displayPrice
+        self.billingPeriodLabel = billingPeriodLabel
+        self.badgeText = badgeText
+        self.kind = kind
+        self.highlights = highlights
+        self.isStorePurchasable = isStorePurchasable
+    }
+}
+
+public struct MonetizationOfferingsSnapshot: Equatable, Sendable {
+    public let subscriptions: [MonetizationOfferingItem]
+    public let cameraPacks: [MonetizationOfferingItem]
+    public let isStoreConfigured: Bool
+    public let isLiveStorePricing: Bool
+
+    public init(
+        subscriptions: [MonetizationOfferingItem],
+        cameraPacks: [MonetizationOfferingItem],
+        isStoreConfigured: Bool,
+        isLiveStorePricing: Bool
+    ) {
+        self.subscriptions = subscriptions
+        self.cameraPacks = cameraPacks
+        self.isStoreConfigured = isStoreConfigured
+        self.isLiveStorePricing = isLiveStorePricing
+    }
+}
+
+public enum PurchaseOutcome: Equatable, Sendable {
+    case purchased(SubscriptionState)
+    case cancelled
+    case pendingApproval
 }
 
 public struct EditorialStory: Identifiable, Codable, Hashable, Sendable {

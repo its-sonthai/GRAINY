@@ -197,6 +197,7 @@ public final class ProfileViewModel {
 
         do {
             account = try await authService.signInWithApple(payload)
+            subscriptionState = await entitlementService.syncAccountIdentity(userID: account.userID)
             statusMessage = "Signed in with Apple."
             await syncRecipesWithCloud()
         } catch {
@@ -240,6 +241,7 @@ public final class ProfileViewModel {
         do {
             try await authService.signOut()
             account = .guest
+            subscriptionState = await entitlementService.syncAccountIdentity(userID: nil)
             lastSyncSummary = nil
             statusMessage = "Signed out. Your local photos and recipes remain on-device."
         } catch {

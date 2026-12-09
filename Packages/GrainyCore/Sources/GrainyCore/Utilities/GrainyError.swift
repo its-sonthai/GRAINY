@@ -40,7 +40,7 @@ public enum GrainyError: LocalizedError, Sendable {
         case .photoExportFailed(let reason):
             "Unable to export photograph: \(reason)"
         case .entitlementVerificationUnavailable:
-            "Subscription verification requires RevenueCat configuration (Phase 9)."
+            "In-app purchases require GRAINY_REVENUECAT_PUBLIC_KEY in Config/Secrets.xcconfig and the RevenueCat SDK linked in Xcode."
         case .authenticationNotConfigured:
             "Supabase credentials are not configured in Config/Secrets.xcconfig. Copy Secrets.xcconfig.template to enable Sign in with Apple and cloud sync."
         case .authenticationFailed(let reason):

@@ -85,7 +85,7 @@ public final class FilmRollViewModel {
     @discardableResult
     public func createAndLoadRoll() -> FilmRoll? {
         guard subscriptionState.canUseFilmRollCapacity(selectedCapacity) else {
-            statusMessage = "\(selectedCapacity.displayLabel) film rolls require GRAINY Pro (Phase 9). 12-exposure rolls are included in the Free tier."
+            statusMessage = "\(selectedCapacity.displayLabel) film rolls require GRAINY Pro. 12-exposure rolls are included in the Free tier."
             return nil
         }
 
