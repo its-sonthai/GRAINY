@@ -4,7 +4,9 @@ import SwiftData
 
 /// Versioned SwiftData V1 schema isolating persistence models inside GrainyStorage.
 public enum GrainySchemaV1: VersionedSchema {
-    public static let versionIdentifier = Schema.Version(1, 0, 0)
+    public static var versionIdentifier: Schema.Version {
+        Schema.Version(1, 0, 0)
+    }
 
     public static var models: [any PersistentModel.Type] {
         [

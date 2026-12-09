@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 /// Mechanical exposure counter window inspired by analog 35mm top plates (e.g., "07 / 24").

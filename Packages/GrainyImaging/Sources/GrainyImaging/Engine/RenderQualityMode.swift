@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Distinguishes 60fps real-time viewfinder rendering from full-resolution final capture/export rendering.

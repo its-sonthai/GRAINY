@@ -16,9 +16,10 @@ public final class AppSettingsStore {
         }
     }
 
-    public init(userDefaults: UserDefaults = .standard) {
-        self.userDefaults = userDefaults
-        if let data = userDefaults.data(forKey: Self.storageKey),
+    public init(userDefaults: UserDefaults? = nil) {
+        let resolvedDefaults = userDefaults ?? .standard
+        self.userDefaults = resolvedDefaults
+        if let data = resolvedDefaults.data(forKey: Self.storageKey),
            let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
             self.settings = decoded
         } else {

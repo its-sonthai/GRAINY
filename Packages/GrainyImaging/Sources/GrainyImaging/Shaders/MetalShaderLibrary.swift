@@ -31,7 +31,7 @@ public final class MetalShaderLibrary: @unchecked Sendable {
         let deviceID = ObjectIdentifier(device)
         let cacheKey = "\(deviceID)-\(function.rawValue)"
 
-        if let cached = lock.withLock({ $0.pipelinesByKey[cacheKey] }) {
+        if let cached = lock.withLockUnchecked({ $0.pipelinesByKey[cacheKey] }) {
             return cached
         }
 
@@ -41,7 +41,7 @@ public final class MetalShaderLibrary: @unchecked Sendable {
         }
 
         let pipeline = try device.makeComputePipelineState(function: metalFunction)
-        lock.withLock { state in
+        lock.withLockUnchecked { state in
             state.pipelinesByKey[cacheKey] = pipeline
         }
         return pipeline
@@ -49,7 +49,7 @@ public final class MetalShaderLibrary: @unchecked Sendable {
 
     private func compiledLibrary(for device: any MTLDevice) throws -> any MTLLibrary {
         let deviceID = ObjectIdentifier(device)
-        if let existing = lock.withLock({ $0.librariesByDevice[deviceID] }) {
+        if let existing = lock.withLockUnchecked({ $0.librariesByDevice[deviceID] }) {
             return existing
         }
 
@@ -59,10 +59,12 @@ public final class MetalShaderLibrary: @unchecked Sendable {
 
         let source = try String(contentsOf: shaderURL, encoding: .utf8)
         let options = MTLCompileOptions()
-        options.fastMathEnabled = true
+        if #available(iOS 18.0, *) {
+            options.mathMode = .fast
+        }
 
         let library = try device.makeLibrary(source: source, options: options)
-        lock.withLock { state in
+        lock.withLockUnchecked { state in
             state.librariesByDevice[deviceID] = library
         }
         AppLogger.imaging.info("Compiled GrainyShaders.metal for GPU \(device.name, privacy: .public)")

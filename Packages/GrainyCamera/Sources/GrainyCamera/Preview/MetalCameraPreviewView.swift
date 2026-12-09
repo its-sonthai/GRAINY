@@ -1,3 +1,4 @@
+import CoreGraphics
 import CoreImage
 import GrainyCore
 import Metal
@@ -119,7 +120,7 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
             destination.colorSpace = displayP3ColorSpace
 
             do {
-                try ciContext.startTask(
+                _ = try ciContext.startTask(
                     toRender: renderedImage,
                     from: bounds,
                     to: destination,

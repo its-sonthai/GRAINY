@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 /// Vernier-scale tactile slider for Exposure Bias (EV) and Camera Lab recipe parameters.

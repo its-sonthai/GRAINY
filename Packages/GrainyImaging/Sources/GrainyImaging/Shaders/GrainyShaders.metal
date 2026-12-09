@@ -10,9 +10,9 @@ using namespace metal;
 struct ColorToneUniforms {
     // Tile & full-image geometry
     float inputOriginX;
-    float inputOriginY;
+    float inputMaxY;
     float outputOriginX;
-    float outputOriginY;
+    float outputMaxY;
 
     // White balance & exposure
     float exposureMultiplier;
@@ -53,9 +53,9 @@ struct ColorToneUniforms {
 
 struct HighlightExtractUniforms {
     float inputOriginX;
-    float inputOriginY;
+    float inputMaxY;
     float outputOriginX;
-    float outputOriginY;
+    float outputMaxY;
     float threshold;
     float kneeSoftness;
     float tintR;
@@ -70,9 +70,9 @@ struct LensOpticsUniforms {
     float fullWidth;
     float fullHeight;
     float inputOriginX;
-    float inputOriginY;
+    float inputMaxY;
     float outputOriginX;
-    float outputOriginY;
+    float outputMaxY;
     float caMaxShiftPixels;
     float edgeSoftness;
     float vignetteIntensity;
@@ -87,9 +87,9 @@ struct GrainNoiseUniforms {
     float fullWidth;
     float fullHeight;
     float inputOriginX;
-    float inputOriginY;
+    float inputMaxY;
     float outputOriginX;
-    float outputOriginY;
+    float outputMaxY;
     int grainModel;            // 0 = none, 1 = silverHalideColor, 2 = silverHalideMono, 3 = ccdDigitalNoise
     float grainIntensity;
     float grainCellPixels;
@@ -197,7 +197,7 @@ kernel void grainy_color_tone_kernel(
 
     int2 inCoord = int2(
         int(round(u.outputOriginX - u.inputOriginX)) + int(gid.x),
-        int(round(u.outputOriginY - u.inputOriginY)) + int(gid.y)
+        int(round(u.inputMaxY - u.outputMaxY)) + int(gid.y)
     );
     inCoord.x = clamp(inCoord.x, 0, int(inTex.get_width()) - 1);
     inCoord.y = clamp(inCoord.y, 0, int(inTex.get_height()) - 1);
@@ -233,7 +233,7 @@ kernel void grainy_color_tone_kernel(
 
     // Shadow lift concentrated in toe
     float lumaP = dot(p, kP3Luma);
-    float shadowWeight = pow(1.0f - clamp(lumaP, 0.0f, 1.0f), 2.2f);
+    float shadowWeight = pow(max(1.0f - clamp(lumaP, 0.0f, 1.0f), 1e-6f), 2.2f);
     p += float3(u.shadowLift * shadowWeight * 0.55f);
 
     // Midtone S-curve contrast around perceptual 0.50
@@ -246,8 +246,9 @@ kernel void grainy_color_tone_kernel(
 
     // 5. Shadow & highlight split tinting
     lumaP = clamp(dot(p, kP3Luma), 0.0f, 1.0f);
-    float sMask = pow(1.0f - lumaP, 2.0f);
-    float hMask = pow(lumaP, 2.0f);
+    float invLuma = 1.0f - lumaP;
+    float sMask = invLuma * invLuma;
+    float hMask = lumaP * lumaP;
     p += float3(u.shadowTintR, u.shadowTintG, u.shadowTintB) * sMask;
     p += float3(u.highlightTintR, u.highlightTintG, u.highlightTintB) * hMask;
 
@@ -292,7 +293,7 @@ kernel void grainy_highlight_extract_kernel(
 
     int2 inCoord = int2(
         int(round(u.outputOriginX - u.inputOriginX)) + int(gid.x),
-        int(round(u.outputOriginY - u.inputOriginY)) + int(gid.y)
+        int(round(u.inputMaxY - u.outputMaxY)) + int(gid.y)
     );
     inCoord.x = clamp(inCoord.x, 0, int(inTex.get_width()) - 1);
     inCoord.y = clamp(inCoord.y, 0, int(inTex.get_height()) - 1);
@@ -327,7 +328,7 @@ kernel void grainy_lens_optics_kernel(
     constexpr sampler linearSampler(coord::pixel, address::clamp_to_edge, filter::linear);
 
     float ciX = u.outputOriginX + float(gid.x);
-    float ciY = u.outputOriginY + float(gid.y);
+    float ciY = (u.outputMaxY - 1.0f) - float(gid.y);
 
     // Normalized optical coordinates [-1, +1] relative to full image frame (seamless across 48MP tiles)
     float2 uv = float2(
@@ -339,8 +340,8 @@ kernel void grainy_lens_optics_kernel(
     float radial = sqrt(radialSq);
 
     float2 baseSample = float2(
-        ciX - u.inputOriginX + 0.5f,
-        ciY - u.inputOriginY + 0.5f
+        (u.outputOriginX - u.inputOriginX) + float(gid.x) + 0.5f,
+        (u.inputMaxY - u.outputMaxY) + float(gid.y) + 0.5f
     );
 
     float4 centerSample = inTex.sample(linearSampler, baseSample);
@@ -349,9 +350,10 @@ kernel void grainy_lens_optics_kernel(
     // 1. Lateral Chromatic Aberration (radial R/B dispersion stronger near corners)
     if (u.caMaxShiftPixels > 0.05f) {
         float2 radialDir = (radial > 1e-4f) ? (centered / radial) : float2(0.0f);
+        float2 radialDirTex = float2(radialDir.x, -radialDir.y);
         float shift = u.caMaxShiftPixels * clamp(radialSq, 0.0f, 1.4f);
-        float rSample = inTex.sample(linearSampler, baseSample + radialDir * shift).r;
-        float bSample = inTex.sample(linearSampler, baseSample - radialDir * shift).b;
+        float rSample = inTex.sample(linearSampler, baseSample + radialDirTex * shift).r;
+        float bSample = inTex.sample(linearSampler, baseSample - radialDirTex * shift).b;
         rgb.r = rSample;
         rgb.b = bSample;
     }
@@ -410,7 +412,7 @@ kernel void grainy_grain_noise_kernel(
 
     int2 inCoord = int2(
         int(round(u.outputOriginX - u.inputOriginX)) + int(gid.x),
-        int(round(u.outputOriginY - u.inputOriginY)) + int(gid.y)
+        int(round(u.inputMaxY - u.outputMaxY)) + int(gid.y)
     );
     inCoord.x = clamp(inCoord.x, 0, int(inTex.get_width()) - 1);
     inCoord.y = clamp(inCoord.y, 0, int(inTex.get_height()) - 1);
@@ -426,7 +428,7 @@ kernel void grainy_grain_noise_kernel(
 
     float2 globalCoord = float2(
         u.outputOriginX + float(gid.x) - u.fullOriginX,
-        u.outputOriginY + float(gid.y) - u.fullOriginY
+        ((u.outputMaxY - 1.0f) - float(gid.y)) - u.fullOriginY
     );
     float cell = max(u.grainCellPixels, 0.75f);
     float2 gCoord = globalCoord / cell;

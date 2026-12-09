@@ -14,7 +14,7 @@ public struct CameraBodyCard: View {
     private let isLocked: Bool
     private let isDark: Bool
     private let previewImageData: Data?
-    private let action: () -> Void
+    private let action: @MainActor () -> Void
 
     public init(
         profile: CameraProfile,
@@ -22,7 +22,7 @@ public struct CameraBodyCard: View {
         isLocked: Bool,
         isDark: Bool = true,
         previewImageData: Data? = nil,
-        action: @escaping () -> Void
+        action: @escaping @MainActor () -> Void
     ) {
         self.profile = profile
         self.isSelected = isSelected

@@ -101,11 +101,13 @@ struct ProfileScreen: View {
                         guard let appleID = auth.credential as? ASAuthorizationAppleIDCredential else { return }
                         let formatter = PersonNameComponentsFormatter()
                         let formattedName = appleID.fullName.map { formatter.string(from: $0) }
-                        Task {
+                        let identityTokenData = appleID.identityToken
+                        let email = appleID.email
+                        Task { @MainActor in
                             await viewModel.completeAppleSignIn(
-                                identityTokenData: appleID.identityToken,
+                                identityTokenData: identityTokenData,
                                 fullName: formattedName,
-                                email: appleID.email
+                                email: email
                             )
                         }
                     case .failure(let error):

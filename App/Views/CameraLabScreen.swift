@@ -358,7 +358,7 @@ struct CameraLabScreen: View {
 
     private func dialSlider(
         _ title: String,
-        keyPath: WritableKeyPath<CameraRecipe, Float>,
+        keyPath: WritableKeyPath<CameraRecipe, Float> & Sendable,
         range: ClosedRange<Double>,
         step: Double,
         defaultVal: Float,

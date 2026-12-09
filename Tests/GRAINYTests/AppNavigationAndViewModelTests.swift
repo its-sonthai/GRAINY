@@ -6,9 +6,9 @@ import GrainyCore
 import GrainyStorage
 import XCTest
 
-@MainActor
 final class AppNavigationAndViewModelTests: XCTestCase {
 
+    @MainActor
     func testAppStartsCameraFirstAndDeepLinksFromExplore() {
         let suiteName = "com.grainycamera.app.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
@@ -32,6 +32,7 @@ final class AppNavigationAndViewModelTests: XCTestCase {
         XCTAssertEqual(container.cameraViewModel.aspectRatio, .fourByThree)
     }
 
+    @MainActor
     func testCameraViewModelCyclesControlsWithinProfileBounds() {
         let vm = CameraViewModel(
             catalogService: CameraCatalogRepository(),
@@ -58,6 +59,7 @@ final class AppNavigationAndViewModelTests: XCTestCase {
         XCTAssertEqual(vm.timerDuration, .off)
     }
 
+    @MainActor
     func testLockedPremiumCameraIsBlockedWhenEntitlementIsFree() {
         let lockedProfile = CameraProfile(
             id: "grainy.test.locked",

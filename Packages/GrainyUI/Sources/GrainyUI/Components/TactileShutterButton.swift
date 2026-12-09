@@ -6,7 +6,7 @@ public struct TactileShutterButton: View {
     private let shutterStyle: ShutterFeedbackStyle
     private let isEnabled: Bool
     private let hapticsEnabled: Bool
-    private let action: () -> Void
+    private let action: @MainActor () -> Void
 
     @State private var isPressed = false
 
@@ -14,7 +14,7 @@ public struct TactileShutterButton: View {
         shutterStyle: ShutterFeedbackStyle,
         isEnabled: Bool = true,
         hapticsEnabled: Bool = true,
-        action: @escaping () -> Void
+        action: @escaping @MainActor () -> Void
     ) {
         self.shutterStyle = shutterStyle
         self.isEnabled = isEnabled

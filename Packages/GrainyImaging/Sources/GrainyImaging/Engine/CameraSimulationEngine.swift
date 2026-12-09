@@ -1,3 +1,4 @@
+import CoreGraphics
 import CoreImage
 import Foundation
 import GrainyCore
@@ -15,9 +16,10 @@ private actor FullResolutionRenderGate {
 /// GPU-accelerated, resolution-independent camera simulation engine powering BOTH
 /// 60fps live viewfinder previews and full-resolution final captures in Extended Linear Display P3.
 public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked Sendable {
-    public let isEngineReady: Bool = true
+    public let isEngineReady: Bool
 
     public let ciContext: CIContext
+    private let hasMetalDevice: Bool
     private let fullResGate = FullResolutionRenderGate()
     private let liveSeedLock = OSAllocatedUnfairLock<UInt32>(initialState: 1)
 
@@ -32,8 +34,12 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         ]
 
         if let metalDevice {
+            self.hasMetalDevice = true
+            self.isEngineReady = true
             self.ciContext = CIContext(mtlDevice: metalDevice, options: options)
         } else {
+            self.hasMetalDevice = false
+            self.isEngineReady = false
             self.ciContext = CIContext(options: options)
         }
     }
@@ -71,6 +77,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
     ) -> CIImage {
         let extent = input.extent
         guard extent.width > 1, extent.height > 1 else { return input }
+        guard hasMetalDevice else { return input }
 
         let params = ResolvedSimulationParameters.resolve(
             profile: profile,

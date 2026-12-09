@@ -1,3 +1,4 @@
+import CoreGraphics
 import CoreImage
 import Foundation
 import GrainyCore
@@ -7,9 +8,9 @@ import Metal
 
 struct ColorToneUniforms {
     var inputOriginX: Float
-    var inputOriginY: Float
+    var inputMaxY: Float
     var outputOriginX: Float
-    var outputOriginY: Float
+    var outputMaxY: Float
 
     var exposureMultiplier: Float
     var wbGainR: Float
@@ -45,9 +46,9 @@ struct ColorToneUniforms {
 
 struct HighlightExtractUniforms {
     var inputOriginX: Float
-    var inputOriginY: Float
+    var inputMaxY: Float
     var outputOriginX: Float
-    var outputOriginY: Float
+    var outputMaxY: Float
     var threshold: Float
     var kneeSoftness: Float
     var tintR: Float
@@ -62,9 +63,9 @@ struct LensOpticsUniforms {
     var fullWidth: Float
     var fullHeight: Float
     var inputOriginX: Float
-    var inputOriginY: Float
+    var inputMaxY: Float
     var outputOriginX: Float
-    var outputOriginY: Float
+    var outputMaxY: Float
     var caMaxShiftPixels: Float
     var edgeSoftness: Float
     var vignetteIntensity: Float
@@ -79,9 +80,9 @@ struct GrainNoiseUniforms {
     var fullWidth: Float
     var fullHeight: Float
     var inputOriginX: Float
-    var inputOriginY: Float
+    var inputMaxY: Float
     var outputOriginX: Float
-    var outputOriginY: Float
+    var outputMaxY: Float
     var grainModel: Int32
     var grainIntensity: Float
     var grainCellPixels: Float
@@ -139,7 +140,7 @@ final class ColorToneProcessorKernel: CIImageProcessorKernel {
               let outputTexture = output.metalTexture,
               let commandBuffer = output.metalCommandBuffer,
               let params = arguments?["params"] as? ResolvedSimulationParameters else {
-            return
+            throw GrainyError.photoCaptureFailed(reason: "Metal GPU texture unavailable for ColorToneProcessorKernel.")
         }
 
         let pipeline = try MetalShaderLibrary.shared.pipeline(for: .colorTone, device: commandBuffer.device)
@@ -148,9 +149,9 @@ final class ColorToneProcessorKernel: CIImageProcessorKernel {
 
         var uniforms = ColorToneUniforms(
             inputOriginX: Float(input.region.origin.x),
-            inputOriginY: Float(input.region.origin.y),
+            inputMaxY: Float(input.region.maxY),
             outputOriginX: Float(output.region.origin.x),
-            outputOriginY: Float(output.region.origin.y),
+            outputMaxY: Float(output.region.maxY),
             exposureMultiplier: pow(2.0, params.exposureEV),
             wbGainR: params.wbGainR,
             wbGainG: params.wbGainG,
@@ -216,15 +217,15 @@ final class HighlightExtractProcessorKernel: CIImageProcessorKernel {
               let outputTexture = output.metalTexture,
               let commandBuffer = output.metalCommandBuffer,
               let args = arguments?["args"] as? HighlightExtractArgs else {
-            return
+            throw GrainyError.photoCaptureFailed(reason: "Metal GPU texture unavailable for HighlightExtractProcessorKernel.")
         }
 
         let pipeline = try MetalShaderLibrary.shared.pipeline(for: .highlightExtract, device: commandBuffer.device)
         var uniforms = HighlightExtractUniforms(
             inputOriginX: Float(input.region.origin.x),
-            inputOriginY: Float(input.region.origin.y),
+            inputMaxY: Float(input.region.maxY),
             outputOriginX: Float(output.region.origin.x),
-            outputOriginY: Float(output.region.origin.y),
+            outputMaxY: Float(output.region.maxY),
             threshold: args.threshold,
             kneeSoftness: args.kneeSoftness,
             tintR: args.tintR,
@@ -279,7 +280,7 @@ final class LensOpticsProcessorKernel: CIImageProcessorKernel {
               let outputTexture = output.metalTexture,
               let commandBuffer = output.metalCommandBuffer,
               let args = arguments?["args"] as? LensOpticsArgs else {
-            return
+            throw GrainyError.photoCaptureFailed(reason: "Metal GPU texture unavailable for LensOpticsProcessorKernel.")
         }
 
         let pipeline = try MetalShaderLibrary.shared.pipeline(for: .lensOptics, device: commandBuffer.device)
@@ -289,9 +290,9 @@ final class LensOpticsProcessorKernel: CIImageProcessorKernel {
             fullWidth: Float(args.fullExtent.width),
             fullHeight: Float(args.fullExtent.height),
             inputOriginX: Float(input.region.origin.x),
-            inputOriginY: Float(input.region.origin.y),
+            inputMaxY: Float(input.region.maxY),
             outputOriginX: Float(output.region.origin.x),
-            outputOriginY: Float(output.region.origin.y),
+            outputMaxY: Float(output.region.maxY),
             caMaxShiftPixels: args.caMaxShiftPixels,
             edgeSoftness: args.edgeSoftness,
             vignetteIntensity: args.vignetteIntensity,
@@ -343,7 +344,7 @@ final class GrainNoiseProcessorKernel: CIImageProcessorKernel {
               let outputTexture = output.metalTexture,
               let commandBuffer = output.metalCommandBuffer,
               let args = arguments?["args"] as? GrainNoiseArgs else {
-            return
+            throw GrainyError.photoCaptureFailed(reason: "Metal GPU texture unavailable for GrainNoiseProcessorKernel.")
         }
 
         let modelCode: Int32 = switch args.grainModel {
@@ -360,9 +361,9 @@ final class GrainNoiseProcessorKernel: CIImageProcessorKernel {
             fullWidth: Float(args.fullExtent.width),
             fullHeight: Float(args.fullExtent.height),
             inputOriginX: Float(input.region.origin.x),
-            inputOriginY: Float(input.region.origin.y),
+            inputMaxY: Float(input.region.maxY),
             outputOriginX: Float(output.region.origin.x),
-            outputOriginY: Float(output.region.origin.y),
+            outputMaxY: Float(output.region.maxY),
             grainModel: modelCode,
             grainIntensity: args.grainIntensity,
             grainCellPixels: args.grainCellPixels,

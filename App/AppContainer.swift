@@ -177,15 +177,6 @@ public final class AppContainer {
             analyticsService: resolvedAnalytics
         )
 
-        if let sessionController = resolvedCameraService as? CameraSessionController {
-            let cameraVM = self.cameraViewModel
-            sessionController.setSessionStateHandler { newState in
-                Task { @MainActor in
-                    cameraVM.receiveSessionState(newState)
-                }
-            }
-        }
-
         self.galleryViewModel = GalleryViewModel(
             photoVault: photoVault,
             photoStore: photoStore,
@@ -211,6 +202,15 @@ public final class AppContainer {
             recipeStore: recipeStore,
             settingsStore: settingsStore
         )
+
+        if let sessionController = resolvedCameraService as? CameraSessionController {
+            let cameraVM = self.cameraViewModel
+            sessionController.setSessionStateHandler { [weak cameraVM] newState in
+                Task { @MainActor in
+                    cameraVM?.receiveSessionState(newState)
+                }
+            }
+        }
     }
 
     /// Deep-link helper allowing Explore or Profile to activate a camera profile and jump straight to the viewfinder.

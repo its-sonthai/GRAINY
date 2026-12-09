@@ -12,7 +12,7 @@ public struct BeforeAfterSplitView: View {
     private let originalImageData: Data?
     private let isSplitModeActive: Bool
     private let hapticsEnabled: Bool
-    private let onSingleTap: () -> Void
+    private let onSingleTap: @MainActor () -> Void
 
     @State private var splitFraction: CGFloat = 0.5
     @State private var passedCenterDetent: Bool = true
@@ -25,7 +25,7 @@ public struct BeforeAfterSplitView: View {
         originalImageData: Data?,
         isSplitModeActive: Bool,
         hapticsEnabled: Bool = true,
-        onSingleTap: @escaping () -> Void = {}
+        onSingleTap: @escaping @MainActor () -> Void = {}
     ) {
         self.processedImageData = processedImageData
         self.originalImageData = originalImageData
@@ -99,7 +99,8 @@ public struct BeforeAfterSplitView: View {
                         .onLongPressGesture(
                             minimumDuration: 0.22,
                             maximumDistance: 16,
-                            pressing: { pressing in
+                            perform: {},
+                            onPressingChanged: { pressing in
                                 guard hasOriginal else { return }
                                 if pressing != isPeekingOriginal {
                                     if pressing {
@@ -107,8 +108,7 @@ public struct BeforeAfterSplitView: View {
                                     }
                                     isPeekingOriginal = pressing
                                 }
-                            },
-                            perform: {}
+                            }
                         )
 
                     if isPeekingOriginal && hasOriginal {

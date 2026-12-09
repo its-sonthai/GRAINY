@@ -5,9 +5,9 @@ import GrainyStorage
 import SwiftData
 import XCTest
 
-@MainActor
 final class SwiftDataStorageTests: XCTestCase {
 
+    @MainActor
     func testInMemoryContainerPersistsPhotoRecipeRollAndAlbumRoundTrips() throws {
         let container = try ModelContainerFactory.makeContainer(inMemory: true)
         let context = container.mainContext
@@ -61,6 +61,7 @@ final class SwiftDataStorageTests: XCTestCase {
         XCTAssertEqual(fetchedAlbums.first?.toDomain().photoCount, 1)
     }
 
+    @MainActor
     func testAppSettingsStorePersistsAndResetsSettings() {
         let suiteName = "com.grainycamera.tests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {

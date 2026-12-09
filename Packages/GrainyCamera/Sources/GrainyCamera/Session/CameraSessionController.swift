@@ -1,5 +1,7 @@
 import AVFoundation
+import CoreGraphics
 import CoreMedia
+import CoreVideo
 import Foundation
 import GrainyCore
 import OSLog

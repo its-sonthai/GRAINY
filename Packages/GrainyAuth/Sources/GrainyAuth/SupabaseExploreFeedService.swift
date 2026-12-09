@@ -92,7 +92,7 @@ public actor SupabaseExploreFeedService: ExploreFeedServicing {
         )
     }
 
-    private func fetchTable<T: Decodable>(
+    private func fetchTable<T: Decodable & Sendable>(
         table: String,
         as type: T.Type,
         config: SupabaseConfiguration
