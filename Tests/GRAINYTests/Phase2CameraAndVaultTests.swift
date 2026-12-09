@@ -134,7 +134,7 @@ final class Phase2CameraAndVaultTests: XCTestCase {
         let props: [CFString: Any] = [
             kCGImagePropertyOrientation: orientation,
             kCGImagePropertyExifDictionary: [
-                kCGImagePropertyExifFocalLenIn35mmFilm: 35.0,
+                kCGImagePropertyExifFocalLenIn35mmFilm: 35,
                 kCGImagePropertyExifFNumber: 1.8,
                 kCGImagePropertyExifISOSpeedRatings: [200],
                 kCGImagePropertyExifExposureTime: 0.004,

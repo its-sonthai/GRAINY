@@ -75,7 +75,7 @@ final class Phase5GalleryAndExportTests: XCTestCase {
         }
         let metadata: [CFString: Any] = [
             kCGImagePropertyExifDictionary: [
-                kCGImagePropertyExifFocalLenIn35mmFilm: 50.0,
+                kCGImagePropertyExifFocalLenIn35mmFilm: 50,
                 kCGImagePropertyExifISOSpeedRatings: [160],
                 kCGImagePropertyExifExposureTime: 0.008
             ]

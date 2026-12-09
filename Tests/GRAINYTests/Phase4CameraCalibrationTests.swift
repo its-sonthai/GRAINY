@@ -177,7 +177,7 @@ final class Phase4CameraCalibrationTests: XCTestCase {
             profile: BuiltInCameraProfiles.ccdFlash,
             recipe: nil,
             aspectRatio: .fourByThree,
-            dateStampOverride: .none
+            dateStampOverride: DateStampStyle.none
         )
 
         let stamped = try await engine.renderFinalPhoto(

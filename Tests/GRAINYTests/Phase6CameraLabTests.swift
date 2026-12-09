@@ -181,7 +181,7 @@ final class Phase6CameraLabTests: XCTestCase {
             profile: BuiltInCameraProfiles.milkAndCream,
             recipe: nil,
             aspectRatio: .fourByThree,
-            dateStampOverride: .none
+            dateStampOverride: DateStampStyle.none
         )
 
         let savedPhoto = try await vault.persistCapture(
