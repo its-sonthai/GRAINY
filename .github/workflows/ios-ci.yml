@@ -1,4 +1,4 @@
-name: iOS Build & Unit Tests
+name: iOS Build, Tests & IPA
 
 on:
   push:
@@ -9,18 +9,12 @@ on:
 
 jobs:
   build-and-test:
-    name: Build & Test (Xcode 16 / iOS Simulator)
+    name: Build, Test & Package IPA (macOS / Xcode)
     runs-on: macos-15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer || sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-          xcodebuild -version
-          swift --version
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -28,12 +22,77 @@ jobs:
       - name: Generate Xcode Project
         run: xcodegen generate
 
-      - name: Build & Run Unit Tests
+      - name: Select Xcode with Installed iOS SDK & Simulator
         run: |
-          SIM_ID=$(xcrun simctl list devices available iPhone --json | python3 -c "import sys, json; devs = [d for r in json.load(sys.stdin)['devices'].values() for d in r if d.get('isAvailable')]; print(devs[-1]['udid'])")
-          echo "Using Simulator UDID: $SIM_ID"
+          set -euo pipefail
+          CANDIDATES=("$(xcode-select -p)")
+          for app in $(ls -dr /Applications/Xcode*.app 2>/dev/null); do
+            CANDIDATES+=("$app/Contents/Developer")
+          done
+
+          SIM_ID=""
+          for dev_dir in "${CANDIDATES[@]}"; do
+            [ -d "$dev_dir" ] || continue
+            echo "Checking Xcode at: $dev_dir"
+            sudo xcode-select -s "$dev_dir"
+            DEST_OUT=$(xcodebuild -project GRAINY.xcodeproj -scheme GRAINY -showdestinations 2>&1 || true)
+            FOUND_ID=$(printf "%s" "$DEST_OUT" | python3 -c "
+          import re, sys
+          text = sys.stdin.read()
+          eligible = text.split('Ineligible destinations')[0]
+          matches = re.findall(r'\{[^}]*platform:iOS Simulator[^}]*id:([0-9A-Fa-f-]{36})[^}]*name:([^,}]+)', eligible)
+          iphones = [m for m in matches if 'iPhone' in m[1]]
+          pick = iphones[-1][0] if iphones else (matches[-1][0] if matches else '')
+          print(pick)
+          ")
+            if [ -n "$FOUND_ID" ]; then
+              SIM_ID="$FOUND_ID"
+              echo "Selected Xcode: $dev_dir"
+              xcodebuild -version
+              swift --version
+              echo "Selected Eligible iPhone Simulator UDID: $SIM_ID"
+              echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+
+          if [ -z "$SIM_ID" ]; then
+            echo "ERROR: No installed Xcode has an eligible iOS Simulator runtime."
+            xcodebuild -showsdks
+            exit 1
+          fi
+
+      - name: Build & Run Unit Tests (iOS Simulator)
+        run: |
           xcodebuild test \
             -project GRAINY.xcodeproj \
             -scheme GRAINY \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Build Unsigned iOS App & Package IPA (iPhone ARM64)
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project GRAINY.xcodeproj \
+            -scheme GRAINY \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+          rm -rf build/ipa build/GRAINY-unsigned.ipa
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/GRAINY.app build/ipa/Payload/
+          (cd build/ipa && zip -r -q ../GRAINY-unsigned.ipa Payload)
+          ls -lh build/GRAINY-unsigned.ipa
+
+      - name: Upload GRAINY IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GRAINY-iOS-IPA
+          path: build/GRAINY-unsigned.ipa
+          if-no-files-found: error
