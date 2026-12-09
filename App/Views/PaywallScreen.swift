@@ -284,6 +284,9 @@ struct PaywallScreen: View {
             .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.title), \(item.displayPrice) \(item.billingPeriodLabel)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Sticky Purchase CTA & Legal Footer

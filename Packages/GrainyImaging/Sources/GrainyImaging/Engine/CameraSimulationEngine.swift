@@ -22,6 +22,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
     private let hasMetalDevice: Bool
     private let fullResGate = FullResolutionRenderGate()
     private let liveSeedLock = OSAllocatedUnfairLock<UInt32>(initialState: 1)
+    private let signposter = OSSignposter(logger: AppLogger.imaging)
 
     public init(metalDevice: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) {
         let linearP3 = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
@@ -110,7 +111,11 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         dateStampOverride: DateStampStyle? = nil
     ) async throws -> CapturedPhotoPayload {
         try await fullResGate.run { [self] in
-            try autoreleasepool {
+            let signpostID = self.signposter.makeSignpostID()
+            let intervalState = self.signposter.beginInterval("FullResPhotoSimulation", id: signpostID)
+            defer { self.signposter.endInterval("FullResPhotoSimulation", intervalState) }
+
+            return try autoreleasepool {
                 guard let decodedImage = CIImage(
                     data: original.data,
                     options: [.applyOrientationProperty: true]

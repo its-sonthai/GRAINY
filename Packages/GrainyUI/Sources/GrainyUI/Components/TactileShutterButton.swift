@@ -65,6 +65,6 @@ public struct TactileShutterButton: View {
                 }
         )
         .accessibilityLabel("Shutter Release")
-        .accessibilityHint(isEnabled ? "Captures a photograph" : "Live camera pipeline activates in Phase 2")
+        .accessibilityHint(isEnabled ? "Captures a full-resolution photograph" : "Camera session is initializing or unavailable")
     }
 }

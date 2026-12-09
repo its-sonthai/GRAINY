@@ -359,6 +359,7 @@ struct CameraScreen: View {
                 viewModel.cycleFlashMode()
             }
             .opacity(viewModel.selectedLens == .front ? 0.45 : 1.0)
+            .accessibilityLabel("Flash mode, \(viewModel.flashMode.displayLabel)")
 
             hudPillButton(
                 icon: nil,
@@ -370,6 +371,7 @@ struct CameraScreen: View {
                     viewModel.cycleAspectRatio()
                 }
             }
+            .accessibilityLabel("Aspect ratio, \(viewModel.aspectRatio.displayLabel)")
 
             hudPillButton(
                 icon: "timer",
@@ -379,6 +381,7 @@ struct CameraScreen: View {
                 GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
                 viewModel.cycleTimer()
             }
+            .accessibilityLabel("Self timer, \(viewModel.timerDuration.displayLabel)")
 
             hudPillButton(
                 icon: "calendar",
@@ -388,6 +391,7 @@ struct CameraScreen: View {
                 GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
                 viewModel.cycleDateStampStyle()
             }
+            .accessibilityLabel("Date stamp, \(viewModel.dateStampStyle.displayLabel)")
 
             Spacer(minLength: 2)
 
@@ -401,6 +405,7 @@ struct CameraScreen: View {
                     viewModel.isExposureDialVisible.toggle()
                 }
             }
+            .accessibilityLabel("Exposure bias, \(abs(viewModel.exposureBiasEV) < 0.05 ? "0.0" : String(format: "%+.1f", viewModel.exposureBiasEV)) EV")
 
             Button {
                 GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)

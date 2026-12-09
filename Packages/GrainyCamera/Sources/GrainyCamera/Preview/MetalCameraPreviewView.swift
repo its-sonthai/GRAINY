@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import Foundation
 import GrainyCore
 import Metal
 import MetalKit
@@ -56,7 +57,9 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
         private let frameStore: LiveFrameStore
         private let inFlightLock = OSAllocatedUnfairLock<Int>(initialState: 0)
         private let maxInFlightFrames = 2
+        private let signposter = OSSignposter(logger: AppLogger.imaging)
         private var lastRenderedGeneration: UInt64 = 0
+        private var frameCounterForThermalCheck: UInt64 = 0
 
         init(frameStore: LiveFrameStore) {
             self.frameStore = frameStore
@@ -119,6 +122,25 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                 releaseSlot()
                 return
             }
+
+            // Periodically adapt live viewfinder FPS under thermal pressure (60 -> 45 -> 30 fps)
+            // without interrupting capture or full-resolution export fidelity.
+            frameCounterForThermalCheck &+= 1
+            if frameCounterForThermalCheck % 60 == 1 {
+                let targetFPS: Int = switch ProcessInfo.processInfo.thermalState {
+                case .nominal, .fair: 60
+                case .serious: 45
+                case .critical: 30
+                @unknown default: 60
+                }
+                if view.preferredFramesPerSecond != targetFPS {
+                    view.preferredFramesPerSecond = targetFPS
+                }
+            }
+
+            let signpostID = signposter.makeSignpostID()
+            let drawInterval = signposter.beginInterval("LivePreviewDraw", id: signpostID)
+            defer { signposter.endInterval("LivePreviewDraw", drawInterval) }
 
             // Explicitly tag incoming 8-bit 32BGRA buffers with their capture color space (Display P3 or sRGB)
             // so Core Image always gamma-decodes into Extended Linear Display P3 before Metal simulation.

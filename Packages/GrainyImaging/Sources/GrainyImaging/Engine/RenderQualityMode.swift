@@ -18,11 +18,16 @@ public enum RenderQualityMode: Sendable, Equatable {
 
     /// Thermal blur scale multiplier: preserves battery/60fps in live preview while never degrading final exports.
     public var thermalBlurMultiplier: Float {
+        thermalBlurMultiplier(for: ProcessInfo.processInfo.thermalState)
+    }
+
+    /// Deterministic thermal scaling helper supporting unit tests and Instruments profiling.
+    public func thermalBlurMultiplier(for thermalState: ProcessInfo.ThermalState) -> Float {
         switch self {
         case .fullResolution:
             return 1.0
         case .livePreview:
-            switch ProcessInfo.processInfo.thermalState {
+            switch thermalState {
             case .nominal, .fair:
                 return 1.0
             case .serious:
@@ -32,6 +37,16 @@ public enum RenderQualityMode: Sendable, Equatable {
             @unknown default:
                 return 1.0
             }
+        }
+    }
+
+    /// Adaptive live viewfinder frame rate target based on device thermal pressure.
+    public static func recommendedLiveFrameRate(for thermalState: ProcessInfo.ThermalState) -> Int {
+        switch thermalState {
+        case .nominal, .fair: 60
+        case .serious: 45
+        case .critical: 30
+        @unknown default: 60
         }
     }
 }
