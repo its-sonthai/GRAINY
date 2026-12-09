@@ -9,11 +9,18 @@ public struct SendablePixelBuffer: @unchecked Sendable {
     public let buffer: CVPixelBuffer
     public let isMirrored: Bool
     public let timestamp: CFTimeInterval
+    public let rotationCorrectionDegrees: Int
 
-    public init(buffer: CVPixelBuffer, isMirrored: Bool, timestamp: CFTimeInterval) {
+    public init(
+        buffer: CVPixelBuffer,
+        isMirrored: Bool,
+        timestamp: CFTimeInterval,
+        rotationCorrectionDegrees: Int = 0
+    ) {
         self.buffer = buffer
         self.isMirrored = isMirrored
         self.timestamp = timestamp
+        self.rotationCorrectionDegrees = rotationCorrectionDegrees
     }
 }
 

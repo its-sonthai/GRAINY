@@ -93,6 +93,9 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
             }
 
             var ciImage = CIImage(cvPixelBuffer: frame.buffer)
+            if frame.rotationCorrectionDegrees == 90 {
+                ciImage = ciImage.oriented(.right)
+            }
             if let profile = snap.activeProfile {
                 ciImage = snap.filter.renderLiveFrame(ciImage, profile: profile, recipe: snap.activeRecipe)
             }

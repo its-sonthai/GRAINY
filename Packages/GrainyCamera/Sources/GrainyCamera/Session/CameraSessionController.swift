@@ -238,6 +238,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
                         photoConnection.videoRotationAngle = angle
                     }
                     if photoConnection.isVideoMirroringSupported {
+                        photoConnection.automaticallyAdjustsVideoMirroring = false
                         photoConnection.isVideoMirrored = (self.activeDevice?.position == .front)
                     }
                 }
@@ -355,12 +356,16 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
     private func configureActiveDeviceOpticsOnQueue(_ device: AVCaptureDevice) {
         rotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
 
+        // GRAINY's viewfinder UI is locked to Portrait and renders via Metal (MTKView) rather than
+        // AVCaptureVideoPreviewLayer. With previewLayer == nil, RotationCoordinator.videoRotationAngleForHorizonLevelPreview
+        // defaults to 0° (native landscape sensor), so we explicitly lock the live video connection to 90° (Portrait).
         if let videoConnection = videoDataOutput.connection(with: .video) {
-            let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelPreview ?? 90
-            if videoConnection.isVideoRotationAngleSupported(angle) {
-                videoConnection.videoRotationAngle = angle
+            let portraitPreviewAngle: CGFloat = 90
+            if videoConnection.isVideoRotationAngleSupported(portraitPreviewAngle) {
+                videoConnection.videoRotationAngle = portraitPreviewAngle
             }
             if videoConnection.isVideoMirroringSupported {
+                videoConnection.automaticallyAdjustsVideoMirroring = false
                 videoConnection.isVideoMirrored = (device.position == .front)
             }
         }
@@ -520,10 +525,12 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
     ) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        let fallbackRotation = abs(connection.videoRotationAngle - 90) > 1 ? 90 : 0
         let frame = SendablePixelBuffer(
             buffer: pixelBuffer,
             isMirrored: connection.isVideoMirrored,
-            timestamp: timestamp
+            timestamp: timestamp,
+            rotationCorrectionDegrees: fallbackRotation
         )
         frameStore.updateFrame(frame)
     }
