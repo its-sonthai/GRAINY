@@ -53,17 +53,12 @@ public final class MetalShaderLibrary: @unchecked Sendable {
             return existing
         }
 
-        guard let shaderURL = Bundle.module.url(forResource: "GrainyShaders", withExtension: "metal") else {
-            throw GrainyError.cameraConfigurationFailed(reason: "GrainyShaders.metal resource missing from GrainyImaging bundle.")
-        }
-
-        let source = try String(contentsOf: shaderURL, encoding: .utf8)
         let options = MTLCompileOptions()
         if #available(iOS 18.0, *) {
             options.mathMode = .fast
         }
 
-        let library = try device.makeLibrary(source: source, options: options)
+        let library = try device.makeLibrary(source: GrainyShaderSource.source, options: options)
         lock.withLockUnchecked { state in
             state.librariesByDevice[deviceID] = library
         }

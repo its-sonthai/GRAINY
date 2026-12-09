@@ -1,3 +1,4 @@
+import Foundation
 import GrainyCore
 import GrainyStorage
 import OSLog
@@ -10,9 +11,10 @@ struct GrainyApp: App {
     private let modelContainer: ModelContainer
 
     init() {
+        let isRunningUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         let resolvedModelContainer: ModelContainer
         do {
-            resolvedModelContainer = try ModelContainerFactory.makeContainer(inMemory: false)
+            resolvedModelContainer = try ModelContainerFactory.makeContainer(inMemory: isRunningUnitTests)
         } catch {
             AppLogger.storage.error("Falling back to in-memory SwiftData container: \(error.localizedDescription)")
             do {

@@ -169,9 +169,9 @@ public final class PhotoLibraryExporter: PhotoLibraryExporting {
             guard let source = CGImageSourceCreateWithURL(sourceFileURL as CFURL, nil) else {
                 throw GrainyError.photoExportFailed(reason: "Unable to decode source image for export.")
             }
-            let properties = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
-            let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
-            let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+            let properties = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]) ?? [:]
+            let width = (properties[kCGImagePropertyPixelWidth as String] as? NSNumber)?.intValue ?? 0
+            let height = (properties[kCGImagePropertyPixelHeight as String] as? NSNumber)?.intValue ?? 0
 
             if max(width, height) <= Self.standardExportMaxPixelSize {
                 if suggestedFileName == nil {
@@ -211,10 +211,10 @@ public final class PhotoLibraryExporter: PhotoLibraryExporting {
                 }
 
                 var outProps = properties
-                outProps[kCGImagePropertyOrientation] = 1
-                outProps.removeValue(forKey: kCGImagePropertyPixelWidth)
-                outProps.removeValue(forKey: kCGImagePropertyPixelHeight)
-                outProps[kCGImageDestinationLossyCompressionQuality] = 0.90
+                outProps[kCGImagePropertyOrientation as String] = 1
+                outProps.removeValue(forKey: kCGImagePropertyPixelWidth as String)
+                outProps.removeValue(forKey: kCGImagePropertyPixelHeight as String)
+                outProps[kCGImageDestinationLossyCompressionQuality as String] = 0.90
 
                 CGImageDestinationAddImage(dest, scaledImage, outProps as CFDictionary)
                 guard CGImageDestinationFinalize(dest) else {

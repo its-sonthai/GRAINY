@@ -42,23 +42,23 @@ enum FinalPhotoEncoder {
 
             var metadata = extractOriginalMetadata(from: originalData)
             // Pixel orientation has already been normalized upright by CIImage(.applyOrientationProperty: true).
-            metadata[kCGImagePropertyOrientation] = 1
-            metadata.removeValue(forKey: kCGImagePropertyPixelWidth)
-            metadata.removeValue(forKey: kCGImagePropertyPixelHeight)
+            metadata[kCGImagePropertyOrientation as String] = 1
+            metadata.removeValue(forKey: kCGImagePropertyPixelWidth as String)
+            metadata.removeValue(forKey: kCGImagePropertyPixelHeight as String)
 
             if !preserveLocationMetadata {
-                metadata.removeValue(forKey: kCGImagePropertyGPSDictionary)
+                metadata.removeValue(forKey: kCGImagePropertyGPSDictionary as String)
             }
 
-            var tiff = (metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any]) ?? [:]
-            tiff[kCGImagePropertyTIFFSoftware] = "GRAINY — \(profile.displayName)"
-            tiff[kCGImagePropertyTIFFOrientation] = 1
-            metadata[kCGImagePropertyTIFFDictionary] = tiff
+            var tiff = (metadata[kCGImagePropertyTIFFDictionary as String] as? [String: Any]) ?? [:]
+            tiff[kCGImagePropertyTIFFSoftware as String] = "GRAINY — \(profile.displayName)"
+            tiff[kCGImagePropertyTIFFOrientation as String] = 1
+            metadata[kCGImagePropertyTIFFDictionary as String] = tiff
 
-            var exif = (metadata[kCGImagePropertyExifDictionary] as? [CFString: Any]) ?? [:]
+            var exif = (metadata[kCGImagePropertyExifDictionary as String] as? [String: Any]) ?? [:]
             let recipeNote = recipe.map { " | Recipe: \($0.name)" } ?? ""
-            exif[kCGImagePropertyExifUserComment] = "GRAINY \(profile.displayName) (\(profile.experience.filmStockCode))\(recipeNote)"
-            metadata[kCGImagePropertyExifDictionary] = exif
+            exif[kCGImagePropertyExifUserComment as String] = "GRAINY \(profile.displayName) (\(profile.experience.filmStockCode))\(recipeNote)"
+            metadata[kCGImagePropertyExifDictionary as String] = exif
 
             let wantsHEIC = preferredExtension.lowercased() == "heic"
             let supportedTypes = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []
@@ -67,7 +67,7 @@ enum FinalPhotoEncoder {
             let targetUTType = useHEIC ? UTType.heic.identifier : UTType.jpeg.identifier
             let fileExtension = useHEIC ? "heic" : "jpg"
 
-            metadata[kCGImageDestinationLossyCompressionQuality] = useHEIC ? 0.93 : 0.94
+            metadata[kCGImageDestinationLossyCompressionQuality as String] = useHEIC ? 0.93 : 0.94
 
             let outputData = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(
@@ -93,9 +93,9 @@ enum FinalPhotoEncoder {
         }
     }
 
-    private static func extractOriginalMetadata(from data: Data) -> [CFString: Any] {
+    private static func extractOriginalMetadata(from data: Data) -> [String: Any] {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let raw = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+              let raw = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
             return [:]
         }
         return raw

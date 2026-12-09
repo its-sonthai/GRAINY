@@ -22,8 +22,8 @@ let package = Package(
             dependencies: [
                 .product(name: "GrainyCore", package: "GrainyCore")
             ],
-            resources: [
-                .copy("Shaders/GrainyShaders.metal")
+            exclude: [
+                "Shaders/GrainyShaders.metal"
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
