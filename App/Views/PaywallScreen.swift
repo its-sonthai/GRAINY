@@ -14,6 +14,7 @@ struct PaywallScreen: View {
     @Bindable var viewModel: PaywallViewModel
     let calibrationViewModel: CalibrationViewModel
     let hapticsEnabled: Bool
+    var language: AppLanguage = .english
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -23,7 +24,7 @@ struct PaywallScreen: View {
                 GrainyColors.charcoalPrimary
                     .ignoresSafeArea()
 
-                ScrollView {
+                ScrollView(.vertical, showsIndicators: true) {
                     VStack(alignment: .leading, spacing: GrainySpacing.lg) {
                         editorialHeader
                         photographicTriptych
@@ -41,10 +42,12 @@ struct PaywallScreen: View {
 
                         legalAndRestoreFooter
                     }
-                    .padding(.horizontal, GrainySpacing.lg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, GrainySpacing.md)
                     .padding(.top, GrainySpacing.sm)
-                    .padding(.bottom, 130)
+                    .padding(.bottom, 136)
                 }
+                .scrollBounceBehavior(.basedOnSize)
 
                 stickyPurchaseFooter
             }
@@ -57,7 +60,7 @@ struct PaywallScreen: View {
                         .foregroundStyle(GrainyColors.meterAmber)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("CLOSE") {
+                    Button(L10n.t("CLOSE", vi: "ĐÓNG", language: language)) {
                         dismiss()
                     }
                     .font(GrainyTypography.instrumentSmall)
@@ -86,21 +89,25 @@ struct PaywallScreen: View {
 
     private var editorialHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(viewModel.context.editorialKicker)
+            Text(L10n.paywallKicker(viewModel.context, language: language))
                 .font(GrainyTypography.sectionKicker)
-                .tracking(1.4)
+                .tracking(1.2)
                 .foregroundStyle(GrainyColors.meterAmber)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Text(viewModel.context.editorialHeadline)
+            Text(L10n.paywallHeadline(viewModel.context, language: language))
                 .font(GrainyTypography.editorialTitle)
                 .foregroundStyle(GrainyColors.ivoryPrimary)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(viewModel.context.editorialSubheadline)
+            Text(L10n.paywallSubheadline(viewModel.context, language: language))
                 .font(GrainyTypography.uiBody)
                 .foregroundStyle(GrainyColors.etchedSilver)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var photographicTriptych: some View {
@@ -123,26 +130,43 @@ struct PaywallScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             craftRow(
                 icon: "camera.aperture",
-                title: "Expanding Camera Vault",
-                detail: "Collect every upcoming 35mm emulsion, early-2000s CCD compact, experimental optic, and Super 8 / 16mm cinema body."
+                title: L10n.t("Expanding Camera Vault", vi: "Kho máy ảnh liên tục mở rộng", language: language),
+                detail: L10n.t(
+                    "Collect every upcoming 35mm emulsion, early-2000s CCD compact, experimental optic, and Super 8 / 16mm cinema body.",
+                    vi: "Sở hữu toàn bộ máy phim 35mm, máy CCD thập niên 2000, ống kính thử nghiệm và máy quay Super 8 / 16mm.",
+                    language: language
+                )
             )
             craftRow(
                 icon: "film.stack",
-                title: "24 & 36-Exposure Darkroom Rolls",
-                detail: "Seal rolls in Blind Mode until the last exposure and develop full archival 35mm contact sheets."
+                title: L10n.t("24 & 36-Exposure Darkroom Rolls", vi: "Cuộn phim 24 & 36 tấm Khóa Buồng Tối", language: language),
+                detail: L10n.t(
+                    "Seal rolls in Blind Mode until the last exposure and develop full archival 35mm contact sheets.",
+                    vi: "Niêm phong ảnh trong cuộn phim tới tấm cuối rồi tráng thành tờ ảnh contact sheet 35mm.",
+                    language: language
+                )
             )
             craftRow(
                 icon: "slider.horizontal.3",
-                title: "Unlimited Camera Lab Recipes",
-                detail: "Craft, duplicate, and sync unlimited personal film stocks across devices with Sign in with Apple."
+                title: L10n.t("Unlimited Camera Lab Recipes", vi: "Công thức Camera Lab không giới hạn", language: language),
+                detail: L10n.t(
+                    "Craft, duplicate, and sync unlimited personal film stocks across devices with Sign in with Apple.",
+                    vi: "Tùy chỉnh, nhân bản và đồng bộ không giới hạn công thức phim cá nhân qua Apple ID.",
+                    language: language
+                )
             )
             craftRow(
                 icon: "arrow.up.right.square",
-                title: "Native 12MP–48MP Display P3 Prints",
-                detail: "Export full native sensor resolution with zero downscaling and intact EXIF camera provenance."
+                title: L10n.t("Native 12MP–48MP Display P3 Prints", vi: "Xuất ảnh gốc 12MP–48MP Display P3", language: language),
+                detail: L10n.t(
+                    "Export full native sensor resolution with zero downscaling and intact EXIF camera provenance.",
+                    vi: "Xuất nguyên độ phân giải cảm biến gốc không nén nhỏ, giữ nguyên thông số EXIF máy ảnh.",
+                    language: language
+                )
             )
         }
         .padding(GrainySpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(GrainyColors.charcoalElevated)
         .overlay(
             RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
@@ -176,7 +200,7 @@ struct PaywallScreen: View {
 
     private var subscriptionPlansSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ALL-ACCESS MEMBERSHIP")
+            Text(L10n.t("ALL-ACCESS MEMBERSHIP", vi: "GÓI THÀNH VIÊN TOÀN QUYỀN", language: language))
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
                 .foregroundStyle(GrainyColors.etchedSilver)
@@ -197,7 +221,7 @@ struct PaywallScreen: View {
 
     private var cameraPacksSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("OR COLLECT INDIVIDUAL CAMERA PACKS")
+            Text(L10n.t("OR COLLECT INDIVIDUAL CAMERA PACKS", vi: "HOẶC MUA LẺ TỪNG GÓI MÁY ẢNH", language: language))
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
                 .foregroundStyle(GrainyColors.etchedSilver)
@@ -224,31 +248,32 @@ struct PaywallScreen: View {
             viewModel.selectProduct(item.id)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            Text(item.title)
-                                .font(GrainyTypography.uiTitle)
-                                .foregroundStyle(GrainyColors.ivoryPrimary)
+                // Dedicated top badge row prevents horizontal overflow on narrow iPhone screens.
+                if isOwned {
+                    Text(L10n.t("OWNED", vi: "ĐÃ SỞ HỮU", language: language))
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.charcoalPrimary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(GrainyColors.sageOlive)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                } else if let badge = item.badgeText {
+                    Text(badge)
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.charcoalPrimary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(GrainyColors.meterAmber)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                }
 
-                            if isOwned {
-                                Text("OWNED")
-                                    .font(GrainyTypography.instrumentSmall)
-                                    .foregroundStyle(GrainyColors.charcoalPrimary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(GrainyColors.sageOlive)
-                                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                            } else if let badge = item.badgeText {
-                                Text(badge)
-                                    .font(GrainyTypography.instrumentSmall)
-                                    .foregroundStyle(GrainyColors.charcoalPrimary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(GrainyColors.meterAmber)
-                                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                            }
-                        }
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title)
+                            .font(GrainyTypography.uiTitle)
+                            .foregroundStyle(GrainyColors.ivoryPrimary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         Text(item.subtitle)
                             .font(GrainyTypography.uiCaption)
@@ -256,19 +281,22 @@ struct PaywallScreen: View {
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-
-                    Spacer(minLength: 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(item.displayPrice)
                             .font(GrainyTypography.editorialHeadline)
                             .monospacedDigit()
                             .foregroundStyle(isSelected ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         Text(item.billingPeriodLabel)
                             .font(GrainyTypography.instrumentSmall)
                             .foregroundStyle(GrainyColors.etchedSilver)
                             .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .frame(minWidth: 74, alignment: .trailing)
                 }
             }
             .padding(GrainySpacing.md)
@@ -304,9 +332,12 @@ struct PaywallScreen: View {
                     }
                     Text(primaryCTALabel)
                         .font(GrainyTypography.cameraPlate)
-                        .tracking(1.0)
+                        .tracking(0.8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(GrainyColors.charcoalPrimary)
                 }
+                .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(GrainyColors.ivoryPrimary)
@@ -319,9 +350,11 @@ struct PaywallScreen: View {
                 Text("\(selected.title) · \(selected.displayPrice) \(selected.billingPeriodLabel)")
                     .font(GrainyTypography.instrumentSmall)
                     .foregroundStyle(GrainyColors.etchedSilver)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
             }
         }
-        .padding(.horizontal, GrainySpacing.lg)
+        .padding(.horizontal, GrainySpacing.md)
         .padding(.top, 12)
         .padding(.bottom, 16)
         .background(
@@ -334,17 +367,17 @@ struct PaywallScreen: View {
 
     private var primaryCTALabel: String {
         guard let selected = viewModel.selectedOffering else {
-            return "CONTINUE"
+            return L10n.t("CONTINUE", vi: "TIẾP TỤC", language: language)
         }
         switch selected.kind {
         case .annualSubscription, .monthlySubscription:
             return viewModel.subscriptionState.isProActive
-                ? "GRAINY PRO ACTIVE"
-                : "START \(selected.title.uppercased())"
+                ? L10n.t("GRAINY PRO ACTIVE", vi: "GRAINY PRO ĐANG HOẠT ĐỘNG", language: language)
+                : L10n.t("START \(selected.title.uppercased())", vi: "ĐĂNG KÝ \(selected.title.uppercased())", language: language)
         case .cameraPack(let packID):
             return viewModel.isPackOwned(packID)
-                ? "PACK OWNED"
-                : "UNLOCK \(selected.title.uppercased())"
+                ? L10n.t("PACK OWNED", vi: "ĐÃ SỞ HỮU GÓI NÀY", language: language)
+                : L10n.t("UNLOCK \(selected.title.uppercased())", vi: "MỞ KHÓA \(selected.title.uppercased())", language: language)
         }
     }
 
@@ -388,7 +421,9 @@ struct PaywallScreen: View {
                 Button {
                     Task { await viewModel.restorePurchases() }
                 } label: {
-                    Text(viewModel.isRestoring ? "RESTORING…" : "RESTORE PURCHASES")
+                    Text(viewModel.isRestoring
+                        ? L10n.t("RESTORING…", vi: "ĐANG KHÔI PHỤC…", language: language)
+                        : L10n.t("RESTORE PURCHASES", vi: "KHÔI PHỤC GIAO DỊCH", language: language))
                         .font(GrainyTypography.instrumentSmall)
                         .tracking(0.8)
                         .foregroundStyle(GrainyColors.ivoryPrimary)
@@ -401,7 +436,7 @@ struct PaywallScreen: View {
                         openURL(url)
                     }
                 } label: {
-                    Text("MANAGE SUBSCRIPTION")
+                    Text(L10n.t("MANAGE SUBSCRIPTION", vi: "QUẢN LÝ GÓI ĐĂNG KÝ", language: language))
                         .font(GrainyTypography.instrumentSmall)
                         .tracking(0.8)
                         .foregroundStyle(GrainyColors.etchedSilver)

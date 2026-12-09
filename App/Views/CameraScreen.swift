@@ -26,6 +26,10 @@ struct CameraScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var inspectedRoll: FilmRoll? = nil
 
+    private var lang: AppLanguage {
+        settingsStore.settings.language
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             topControlBar
@@ -38,7 +42,7 @@ struct CameraScreen: View {
 
             if viewModel.isExposureDialVisible {
                 MechanicalDialSlider(
-                    title: "Exposure Bias",
+                    title: L10n.t("Exposure Bias", vi: "Bù sáng EV", language: lang),
                     value: Binding(
                         get: { viewModel.exposureBiasEV },
                         set: { viewModel.applyExposureBias($0) }
@@ -225,6 +229,7 @@ struct CameraScreen: View {
                 minZoomFactor: viewModel.capabilities.minZoomFactor,
                 maxZoomFactor: viewModel.capabilities.maxZoomFactor,
                 showFramelines: settingsStore.settings.showFramelines,
+                showCompositionGrid: settingsStore.settings.showCompositionGrid,
                 shutterAnimationID: viewModel.shutterAnimationID,
                 useFlashStrobeOnShutter: viewModel.flashMode == .on && viewModel.capabilities.isFlashSupported,
                 countdownRemaining: viewModel.countdownRemaining,
@@ -469,6 +474,27 @@ struct CameraScreen: View {
 
                 Button {
                     GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    settingsStore.settings.showCompositionGrid.toggle()
+                } label: {
+                    Image(systemName: "grid")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(settingsStore.settings.showCompositionGrid ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
+                        .frame(width: 32, height: 32)
+                        .background(GrainyColors.charcoalElevated)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                .strokeBorder(
+                                    settingsStore.settings.showCompositionGrid ? GrainyColors.meterAmber.opacity(0.6) : GrainyColors.hairlineDark,
+                                    lineWidth: 0.75
+                                )
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.t("Toggle 3x3 composition grid", vi: "Bật tắt lưới ô vuông 3×3", language: lang))
+
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
                     viewModel.isFilmRollSheetPresented = true
                 } label: {
                     if let roll = viewModel.activeFilmRoll {
@@ -481,8 +507,10 @@ struct CameraScreen: View {
                         HStack(spacing: 4) {
                             Image(systemName: "film")
                                 .font(.system(size: 11))
-                            Text("ROLL")
+                            Text(L10n.t("ROLL", vi: "CUỘN", language: lang))
                                 .font(GrainyTypography.instrumentSmall)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .foregroundStyle(GrainyColors.ivoryPrimary)
                         .padding(.horizontal, 9)

@@ -166,6 +166,8 @@ struct FilmRollLoadSheet: View {
                             HStack(spacing: 5) {
                                 Text(capacity.displayLabel)
                                     .font(GrainyTypography.instrumentReadout)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                                 if !isUnlocked {
                                     Image(systemName: "lock.fill")
                                         .font(.system(size: 9))
@@ -287,8 +289,10 @@ struct FilmRollLoadSheet: View {
                     HStack {
                         Text("UNLOCK 24 / 36 EXP ROLLS & DARKROOM LOCK")
                             .font(GrainyTypography.instrumentSmall)
-                            .tracking(0.8)
+                            .tracking(0.6)
                             .foregroundStyle(GrainyColors.meterAmber)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         Image(systemName: "arrow.up.right")
                             .font(.system(size: 10, weight: .semibold))

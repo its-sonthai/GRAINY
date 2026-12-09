@@ -18,6 +18,7 @@ struct GalleryScreen: View {
     let onSelectRecipeForShooting: (CameraRecipe) -> Void
     let makeLabViewModelForPhoto: (CapturedPhoto) -> CameraLabViewModel
     var onOpenPaywall: (PaywallContext) -> Void = { _ in }
+    var language: AppLanguage = .english
 
     @Query(sort: \CapturedPhotoEntity.createdAt, order: .reverse)
     private var photoEntities: [CapturedPhotoEntity]
@@ -44,9 +45,9 @@ struct GalleryScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: GrainySpacing.lg) {
                     EditorialSectionHeader(
-                        kicker: "DARKROOM ARCHIVE",
-                        title: "Gallery",
-                        trailingLabel: "\(photoEntities.count) FRAMES",
+                        kicker: L10n.t("DARKROOM ARCHIVE", vi: "KHO ẢNH BUỒNG TỐI", language: language),
+                        title: L10n.t("Gallery", vi: "Thư viện", language: language),
+                        trailingLabel: L10n.t("\(photoEntities.count) FRAMES", vi: "\(photoEntities.count) TẤM", language: language),
                         isDark: false
                     )
 
@@ -136,7 +137,7 @@ struct GalleryScreen: View {
                         GrainyHaptics.dialTick(enabled: hapticsEnabled)
                         viewModel.selectedFilter = filter
                     } label: {
-                        Text(filter.rawValue.uppercased())
+                        Text(L10n.galleryFilterTitle(filter, language: language))
                             .font(GrainyTypography.instrumentSmall)
                             .tracking(0.9)
                             .foregroundStyle(isSelected ? GrainyColors.paperPrimary : GrainyColors.inkSecondary)

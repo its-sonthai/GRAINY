@@ -74,14 +74,28 @@ final class SwiftDataStorageTests: XCTestCase {
         store.settings.saveOriginalPhotos = false
         store.settings.exportFormat = .jpeg
         store.settings.analyticsEnabled = false
+        store.settings.showCompositionGrid = true
+        store.settings.language = .vietnamese
 
         let reloaded = AppSettingsStore(userDefaults: defaults)
         XCTAssertFalse(reloaded.settings.saveOriginalPhotos)
         XCTAssertEqual(reloaded.settings.exportFormat, .jpeg)
         XCTAssertFalse(reloaded.settings.analyticsEnabled)
+        XCTAssertTrue(reloaded.settings.showCompositionGrid)
+        XCTAssertEqual(reloaded.settings.language, .vietnamese)
 
         reloaded.resetToDefaults()
         XCTAssertTrue(reloaded.settings.saveOriginalPhotos)
         XCTAssertEqual(reloaded.settings.exportFormat, .heif)
+        XCTAssertFalse(reloaded.settings.showCompositionGrid)
+        XCTAssertEqual(reloaded.settings.language, .english)
+
+        // Verify backward-compatible decoding of legacy settings JSON missing language & showCompositionGrid
+        let legacyJSON = Data("""
+        {"saveOriginalPhotos":true,"exportFormat":"HEIF","exportQuality":"Standard","includeLocationMetadata":false,"shutterHapticsEnabled":true,"shutterSoundEnabled":true,"analyticsEnabled":true,"showFramelines":true}
+        """.utf8)
+        let decodedLegacy = try? JSONDecoder().decode(AppSettings.self, from: legacyJSON)
+        XCTAssertEqual(decodedLegacy?.language, .english)
+        XCTAssertEqual(decodedLegacy?.showCompositionGrid, false)
     }
 }

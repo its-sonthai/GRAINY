@@ -17,13 +17,17 @@ struct ProfileScreen: View {
     @State private var activeLabRecipe: CameraRecipe? = nil
     @State private var isLabPresented: Bool = false
 
+    private var lang: AppLanguage {
+        viewModel.settingsStore.settings.language
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: GrainySpacing.xl) {
                     EditorialSectionHeader(
-                        kicker: "PHOTOGRAPHER PROFILE",
-                        title: viewModel.account.displayName ?? "Local Studio",
+                        kicker: L10n.t("PHOTOGRAPHER PROFILE", vi: "HỒ SƠ NHIẾP ẢNH", language: lang),
+                        title: viewModel.account.displayName ?? L10n.t("Local Studio", vi: "Buồng tối cục bộ", language: lang),
                         trailingLabel: viewModel.subscriptionState.plan.displayName,
                         isDark: false
                     )
@@ -181,21 +185,27 @@ struct ProfileScreen: View {
     private var membershipCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("MEMBERSHIP")
+                Text(L10n.t("MEMBERSHIP", vi: "THÀNH VIÊN", language: lang))
                     .font(GrainyTypography.sectionKicker)
                     .tracking(1.2)
                     .foregroundStyle(GrainyColors.meterAmber)
                 Spacer()
-                Text(viewModel.subscriptionState.isProActive ? "ACTIVE" : "FREE TIER")
+                Text(viewModel.subscriptionState.isProActive
+                    ? L10n.t("ACTIVE", vi: "ĐANG HOẠT ĐỘNG", language: lang)
+                    : L10n.t("FREE TIER", vi: "MIỄN PHÍ", language: lang))
                     .font(GrainyTypography.instrumentSmall)
                     .foregroundStyle(GrainyColors.ivoryPrimary)
             }
 
-            Text("Collect Every Film Stock & Camera Body")
+            Text(L10n.t("Collect Every Film Stock & Camera Body", vi: "Sở hữu trọn bộ máy phim & ống kính", language: lang))
                 .font(GrainyTypography.editorialHeadline)
                 .foregroundStyle(GrainyColors.ivoryPrimary)
 
-            Text("GRAINY Free includes all 5 launch cameras, standard export, and up to \(SubscriptionState.freeTierCustomRecipeLimit) custom recipes. GRAINY Pro expands your bag with exclusive stocks, unlimited Camera Lab recipes, high-resolution export, and advanced Film Rolls.")
+            Text(L10n.t(
+                "GRAINY Free includes all 5 launch cameras, standard export, and up to \(SubscriptionState.freeTierCustomRecipeLimit) custom recipes. GRAINY Pro expands your bag with exclusive stocks, unlimited Camera Lab recipes, high-resolution export, and advanced Film Rolls.",
+                vi: "Gói Miễn phí gồm đủ 5 máy ảnh khởi đầu, xuất ảnh chuẩn và tối đa \(SubscriptionState.freeTierCustomRecipeLimit) công thức tùy chỉnh. GRAINY Pro mở khóa toàn bộ máy ảnh, công thức không giới hạn, xuất ảnh độ phân giải gốc và cuộn phim 24/36 tấm.",
+                language: lang
+            ))
                 .font(GrainyTypography.uiCaption)
                 .foregroundStyle(GrainyColors.etchedSilver)
                 .fixedSize(horizontal: false, vertical: true)
@@ -205,9 +215,13 @@ struct ProfileScreen: View {
                     GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
                     onOpenPaywall(.generalMembership)
                 } label: {
-                    Text(viewModel.subscriptionState.isProActive ? "VIEW PRO MEMBERSHIP" : "UPGRADE TO GRAINY PRO")
+                    Text(viewModel.subscriptionState.isProActive
+                        ? L10n.t("VIEW PRO MEMBERSHIP", vi: "XEM GÓI PRO", language: lang)
+                        : L10n.t("UPGRADE TO GRAINY PRO", vi: "NÂNG CẤP GRAINY PRO", language: lang))
                         .font(GrainyTypography.instrumentSmall)
-                        .tracking(0.9)
+                        .tracking(0.8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(GrainyColors.charcoalPrimary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -219,9 +233,10 @@ struct ProfileScreen: View {
                 Button {
                     Task { await viewModel.restorePurchases() }
                 } label: {
-                    Text("RESTORE")
+                    Text(L10n.t("RESTORE", vi: "KHÔI PHỤC", language: lang))
                         .font(GrainyTypography.instrumentSmall)
-                        .tracking(0.9)
+                        .tracking(0.8)
+                        .lineLimit(1)
                         .foregroundStyle(GrainyColors.ivoryPrimary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -240,7 +255,7 @@ struct ProfileScreen: View {
 
     private var cameraShelfSection: some View {
         VStack(alignment: .leading, spacing: GrainySpacing.sm) {
-            Text("MY CAMERA COLLECTION (\(viewModel.ownedCameras.count))")
+            Text(L10n.t("MY CAMERA COLLECTION (\(viewModel.ownedCameras.count))", vi: "BỘ SƯU TẬP MÁY ẢNH (\(viewModel.ownedCameras.count))", language: lang))
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
                 .foregroundStyle(GrainyColors.inkSecondary)
@@ -265,9 +280,9 @@ struct ProfileScreen: View {
     private var customRecipesSection: some View {
         VStack(alignment: .leading, spacing: GrainySpacing.sm) {
             HStack {
-                Text("FAVORITE & CUSTOM RECIPES (\(viewModel.savedRecipes.count))")
+                Text(L10n.t("FAVORITE & CUSTOM RECIPES (\(viewModel.savedRecipes.count))", vi: "CÔNG THỨC YÊU THÍCH & TÙY CHỈNH (\(viewModel.savedRecipes.count))", language: lang))
                     .font(GrainyTypography.sectionKicker)
-                    .tracking(1.2)
+                    .tracking(1.0)
                     .foregroundStyle(GrainyColors.inkSecondary)
 
                 Spacer()
@@ -276,7 +291,7 @@ struct ProfileScreen: View {
                     activeLabRecipe = nil
                     isLabPresented = true
                 } label: {
-                    Text("OPEN LAB +")
+                    Text(L10n.t("OPEN LAB +", vi: "MỞ LAB +", language: lang))
                         .font(GrainyTypography.instrumentSmall)
                         .foregroundStyle(GrainyColors.softBrown)
                 }
@@ -356,47 +371,78 @@ struct ProfileScreen: View {
         @Bindable var store = viewModel.settingsStore
 
         return VStack(alignment: .leading, spacing: GrainySpacing.sm) {
-            Text("APP & PRIVACY SETTINGS")
+            Text(L10n.t("APP & PRIVACY SETTINGS", vi: "CÀI ĐẶT ỨNG DỤNG & QUYỀN RIÊNG TƯ", language: lang))
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
                 .foregroundStyle(GrainyColors.inkSecondary)
 
             VStack(spacing: 0) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("Language", vi: "Ngôn ngữ", language: lang))
+                            .font(GrainyTypography.uiTitle)
+                            .foregroundStyle(GrainyColors.inkPrimary)
+                        Text(L10n.t("Switch interface between English and Vietnamese.", vi: "Chuyển ngôn ngữ giao diện giữa Tiếng Việt và Tiếng Anh.", language: lang))
+                            .font(GrainyTypography.uiCaption)
+                            .foregroundStyle(GrainyColors.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Picker(L10n.t("Language", vi: "Ngôn ngữ", language: lang), selection: $store.settings.language) {
+                        ForEach(AppLanguage.allCases) { option in
+                            Text(option.displayName).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 172)
+                }
+                .padding(GrainySpacing.md)
+
+                divider
+
                 settingToggle(
-                    title: "Preserve Untouched Originals",
-                    subtitle: "Keep full-resolution original captures for before/after comparison and Camera Lab re-edits.",
-                    isOn: $store.settings.saveOriginalPhotos
+                    title: L10n.t("Composition Grid (3×3)", vi: "Lưới ô vuông bố cục (3×3)", language: lang),
+                    subtitle: L10n.t("Show a 3×3 rule-of-thirds square grid overlay in the live camera viewfinder.", vi: "Hiển thị lưới ô vuông 3×3 trong khung ngắm giúp căn bố cục khi chụp.", language: lang),
+                    isOn: $store.settings.showCompositionGrid
                 )
 
                 divider
 
                 settingToggle(
-                    title: "Mechanical Shutter Haptics",
-                    subtitle: "Tactile feedback on shutter release, exposure dial ticks, and camera swaps.",
-                    isOn: $store.settings.shutterHapticsEnabled
-                )
-
-                divider
-
-                settingToggle(
-                    title: "Viewfinder Framelines",
-                    subtitle: "Display camera-specific optical guides and rangefinder corners.",
+                    title: L10n.t("Viewfinder Framelines", vi: "Khung ngắm quang học", language: lang),
+                    subtitle: L10n.t("Display camera-specific optical guides and rangefinder corners.", vi: "Hiển thị khung ngắm đặc trưng từng máy ảnh và góc rangefinder.", language: lang),
                     isOn: $store.settings.showFramelines
                 )
 
                 divider
 
                 settingToggle(
-                    title: "Embed Location Metadata",
-                    subtitle: "Include GPS coordinates in exported photo EXIF.",
+                    title: L10n.t("Preserve Untouched Originals", vi: "Giữ ảnh gốc nguyên bản", language: lang),
+                    subtitle: L10n.t("Keep full-resolution original captures for before/after comparison and Camera Lab re-edits.", vi: "Lưu bản gốc độ phân giải đầy đủ để so sánh Trước/Sau và chỉnh lại trong Camera Lab.", language: lang),
+                    isOn: $store.settings.saveOriginalPhotos
+                )
+
+                divider
+
+                settingToggle(
+                    title: L10n.t("Mechanical Shutter Haptics", vi: "Rung phản hồi màn trập", language: lang),
+                    subtitle: L10n.t("Tactile feedback on shutter release, exposure dial ticks, and camera swaps.", vi: "Cảm giác rung cơ học khi bấm chụp, xoay vòng EV và đổi máy ảnh.", language: lang),
+                    isOn: $store.settings.shutterHapticsEnabled
+                )
+
+                divider
+
+                settingToggle(
+                    title: L10n.t("Embed Location Metadata", vi: "Lưu vị trí GPS trong ảnh", language: lang),
+                    subtitle: L10n.t("Include GPS coordinates in exported photo EXIF.", vi: "Gắn tọa độ GPS vào thông số EXIF khi xuất ảnh.", language: lang),
                     isOn: $store.settings.includeLocationMetadata
                 )
 
                 divider
 
                 settingToggle(
-                    title: "Anonymous Product Analytics",
-                    subtitle: "Helps improve camera performance and stability. Opt out anytime.",
+                    title: L10n.t("Anonymous Product Analytics", vi: "Phân tích hiệu năng ẩn danh", language: lang),
+                    subtitle: L10n.t("Helps improve camera performance and stability. Opt out anytime.", vi: "Giúp cải thiện độ mượt và ổn định của ứng dụng. Có thể tắt bất cứ lúc nào.", language: lang),
                     isOn: Binding(
                         get: { store.settings.analyticsEnabled },
                         set: { viewModel.updateAnalyticsCollection($0) }
@@ -407,7 +453,7 @@ struct ProfileScreen: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Export Format")
+                        Text(L10n.t("Export Format", vi: "Định dạng xuất ảnh", language: lang))
                             .font(GrainyTypography.uiBody)
                             .foregroundStyle(GrainyColors.inkPrimary)
                         Text("HEIF preserves wide-gamut Display P3 efficiently.")

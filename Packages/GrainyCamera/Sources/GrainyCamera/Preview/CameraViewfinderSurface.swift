@@ -16,6 +16,7 @@ public struct CameraViewfinderSurface: View {
     private let minZoomFactor: Double
     private let maxZoomFactor: Double
     private let showFramelines: Bool
+    private let showCompositionGrid: Bool
     private let shutterAnimationID: Int
     private let useFlashStrobeOnShutter: Bool
     private let countdownRemaining: Int?
@@ -40,6 +41,7 @@ public struct CameraViewfinderSurface: View {
         minZoomFactor: Double,
         maxZoomFactor: Double,
         showFramelines: Bool,
+        showCompositionGrid: Bool = false,
         shutterAnimationID: Int,
         useFlashStrobeOnShutter: Bool,
         countdownRemaining: Int?,
@@ -57,6 +59,7 @@ public struct CameraViewfinderSurface: View {
         self.minZoomFactor = minZoomFactor
         self.maxZoomFactor = maxZoomFactor
         self.showFramelines = showFramelines
+        self.showCompositionGrid = showCompositionGrid
         self.shutterAnimationID = shutterAnimationID
         self.useFlashStrobeOnShutter = useFlashStrobeOnShutter
         self.countdownRemaining = countdownRemaining
@@ -80,6 +83,11 @@ public struct CameraViewfinderSurface: View {
 
                 if sessionState != .running {
                     sessionStatusOverlay
+                }
+
+                if showCompositionGrid {
+                    CompositionGridOverlay()
+                        .allowsHitTesting(false)
                 }
 
                 if showFramelines {
@@ -282,6 +290,36 @@ private struct FocusReticleView: View {
                 .frame(width: 8, height: 1)
                 .offset(x: 29)
         }
+    }
+}
+
+private struct CompositionGridOverlay: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width
+            let h = proxy.size.height
+
+            let gridPath = Path { path in
+                // 3x3 Rule-of-Thirds square composition grid
+                path.move(to: CGPoint(x: w / 3.0, y: 0))
+                path.addLine(to: CGPoint(x: w / 3.0, y: h))
+                path.move(to: CGPoint(x: 2.0 * w / 3.0, y: 0))
+                path.addLine(to: CGPoint(x: 2.0 * w / 3.0, y: h))
+
+                path.move(to: CGPoint(x: 0, y: h / 3.0))
+                path.addLine(to: CGPoint(x: w, y: h / 3.0))
+                path.move(to: CGPoint(x: 0, y: 2.0 * h / 3.0))
+                path.addLine(to: CGPoint(x: w, y: 2.0 * h / 3.0))
+            }
+
+            ZStack {
+                gridPath
+                    .stroke(Color.black.opacity(0.32), lineWidth: 1.25)
+                gridPath
+                    .stroke(GrainyColors.ivoryPrimary.opacity(0.62), lineWidth: 0.65)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

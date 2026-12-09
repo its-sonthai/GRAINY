@@ -57,7 +57,8 @@ struct RootTabView: View {
                         },
                         onOpenPaywall: { context in
                             container.router.presentPaywall(context)
-                        }
+                        },
+                        language: container.settingsStore.settings.language
                     )
                 case .explore:
                     ExploreScreen(
@@ -69,7 +70,8 @@ struct RootTabView: View {
                         },
                         onSelectRecipeForShooting: { recipe in
                             container.activateCustomRecipeInViewfinder(recipe)
-                        }
+                        },
+                        language: container.settingsStore.settings.language
                     )
                 case .profile:
                     ProfileScreen(
@@ -100,7 +102,8 @@ struct RootTabView: View {
                         container.router.selectedTab = newTab
                     }
                 ),
-                isDarkroom: isDarkroom
+                isDarkroom: isDarkroom,
+                language: container.settingsStore.settings.language
             )
         }
         .background(isDarkroom ? GrainyColors.charcoalPrimary : GrainyColors.paperPrimary)
@@ -114,7 +117,8 @@ struct RootTabView: View {
             PaywallScreen(
                 viewModel: container.makePaywallViewModel(context: context),
                 calibrationViewModel: container.calibrationViewModel,
-                hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled
+                hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled,
+                language: container.settingsStore.settings.language
             )
         }
     }
@@ -123,6 +127,7 @@ struct RootTabView: View {
 private struct ArchitecturalTabBar: View {
     @Binding var selectedTab: RootTab
     let isDarkroom: Bool
+    let language: AppLanguage
 
     var body: some View {
         VStack(spacing: 0) {
@@ -141,9 +146,10 @@ private struct ArchitecturalTabBar: View {
                                 .font(.system(size: 18, weight: isSelected ? .medium : .regular))
                                 .foregroundStyle(foregroundColor(isSelected: isSelected))
 
-                            Text(tab.title.uppercased())
+                            Text(L10n.tabTitle(tab, language: language))
                                 .font(GrainyTypography.instrumentSmall)
-                                .tracking(0.9)
+                                .tracking(0.8)
+                                .lineLimit(1)
                                 .foregroundStyle(foregroundColor(isSelected: isSelected))
                         }
                         .frame(maxWidth: .infinity)

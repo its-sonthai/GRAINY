@@ -10,6 +10,7 @@ struct ExploreScreen: View {
     let activeCameraID: String
     let onSelectCameraForShooting: (CameraProfile) -> Void
     let onSelectRecipeForShooting: (CameraRecipe) -> Void
+    var language: AppLanguage = .english
 
     @State private var isLookbookPresented = false
 
@@ -18,9 +19,11 @@ struct ExploreScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: GrainySpacing.xl) {
                     EditorialSectionHeader(
-                        kicker: viewModel.isUsingRemoteFeed ? "GRAINY JOURNAL · LIVE EDITION" : "GRAINY JOURNAL · ISSUE 01",
-                        title: "Every camera tells a different story.",
-                        trailingLabel: "5 LAUNCH STOCKS",
+                        kicker: viewModel.isUsingRemoteFeed
+                            ? L10n.t("GRAINY JOURNAL · LIVE EDITION", vi: "TẠP CHÍ GRAINY · TRỰC TUYẾN", language: language)
+                            : L10n.t("GRAINY JOURNAL · ISSUE 01", vi: "TẠP CHÍ GRAINY · SỐ 01", language: language),
+                        title: L10n.t("Every camera tells a different story.", vi: "Mỗi chiếc máy ảnh kể một câu chuyện riêng.", language: language),
+                        trailingLabel: L10n.t("5 LAUNCH STOCKS", vi: "5 DÒNG PHIM GỐC", language: language),
                         isDark: false
                     )
 

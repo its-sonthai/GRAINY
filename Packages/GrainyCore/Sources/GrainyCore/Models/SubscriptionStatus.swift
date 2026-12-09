@@ -325,6 +325,20 @@ public enum ExportQuality: String, Codable, CaseIterable, Hashable, Sendable, Id
     public var id: String { rawValue }
 }
 
+public enum AppLanguage: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case english = "en"
+    case vietnamese = "vi"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .english: "English"
+        case .vietnamese: "Tiếng Việt"
+        }
+    }
+}
+
 public struct AppSettings: Codable, Hashable, Sendable {
     public var saveOriginalPhotos: Bool
     public var exportFormat: ExportFormat
@@ -334,6 +348,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var shutterSoundEnabled: Bool
     public var analyticsEnabled: Bool
     public var showFramelines: Bool
+    public var showCompositionGrid: Bool
+    public var language: AppLanguage
 
     public init(
         saveOriginalPhotos: Bool = true,
@@ -343,7 +359,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         shutterHapticsEnabled: Bool = true,
         shutterSoundEnabled: Bool = true,
         analyticsEnabled: Bool = true,
-        showFramelines: Bool = true
+        showFramelines: Bool = true,
+        showCompositionGrid: Bool = false,
+        language: AppLanguage = .english
     ) {
         self.saveOriginalPhotos = saveOriginalPhotos
         self.exportFormat = exportFormat
@@ -353,5 +371,34 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.shutterSoundEnabled = shutterSoundEnabled
         self.analyticsEnabled = analyticsEnabled
         self.showFramelines = showFramelines
+        self.showCompositionGrid = showCompositionGrid
+        self.language = language
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case saveOriginalPhotos
+        case exportFormat
+        case exportQuality
+        case includeLocationMetadata
+        case shutterHapticsEnabled
+        case shutterSoundEnabled
+        case analyticsEnabled
+        case showFramelines
+        case showCompositionGrid
+        case language
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.saveOriginalPhotos = try container.decodeIfPresent(Bool.self, forKey: .saveOriginalPhotos) ?? true
+        self.exportFormat = try container.decodeIfPresent(ExportFormat.self, forKey: .exportFormat) ?? .heif
+        self.exportQuality = try container.decodeIfPresent(ExportQuality.self, forKey: .exportQuality) ?? .standard
+        self.includeLocationMetadata = try container.decodeIfPresent(Bool.self, forKey: .includeLocationMetadata) ?? false
+        self.shutterHapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .shutterHapticsEnabled) ?? true
+        self.shutterSoundEnabled = try container.decodeIfPresent(Bool.self, forKey: .shutterSoundEnabled) ?? true
+        self.analyticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .analyticsEnabled) ?? true
+        self.showFramelines = try container.decodeIfPresent(Bool.self, forKey: .showFramelines) ?? true
+        self.showCompositionGrid = try container.decodeIfPresent(Bool.self, forKey: .showCompositionGrid) ?? false
+        self.language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .english
     }
 }
