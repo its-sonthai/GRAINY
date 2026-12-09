@@ -447,10 +447,10 @@ kernel void grainy_grain_noise_kernel(
             // Pure monochrome tabular/cubic silver grain
             p += float3(baseGrain * amp);
         } else {
-            // Color negative film: correlated luma grain + subtle organic RGB dye clouds
+            // Color negative film: correlated luma grain + luminance-neutral RGB dye clouds
             float cR = valueNoise2D(gCoord * 0.65f, u.seed + 31.1f) - 0.5f;
-            float cG = valueNoise2D(gCoord * 0.65f, u.seed + 59.7f) - 0.5f;
             float cB = valueNoise2D(gCoord * 0.65f, u.seed + 83.9f) - 0.5f;
+            float cG = -(cR + cB) * 0.5f;
             float3 dyeCloud = float3(cR, cG, cB);
             p += (float3(baseGrain) * 0.74f + dyeCloud * 0.26f) * amp;
         }

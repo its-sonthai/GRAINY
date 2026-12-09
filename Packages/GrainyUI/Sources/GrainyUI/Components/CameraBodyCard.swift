@@ -15,6 +15,9 @@ public struct CameraBodyCard: View {
     private let isDark: Bool
     private let previewImageData: Data?
     private let action: @MainActor () -> Void
+    #if canImport(UIKit)
+    @State private var decodedPreview: UIImage? = nil
+    #endif
 
     public init(
         profile: CameraProfile,
@@ -36,8 +39,8 @@ public struct CameraBodyCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 9) {
                 #if canImport(UIKit)
-                if let previewImageData, let uiImage = UIImage(data: previewImageData) {
-                    Image(uiImage: uiImage)
+                if let decodedPreview {
+                    Image(uiImage: decodedPreview)
                         .resizable()
                         .scaledToFill()
                         .frame(height: 54)
@@ -110,6 +113,11 @@ public struct CameraBodyCard: View {
             .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
         }
         .buttonStyle(.plain)
+        .task(id: previewImageData) {
+            #if canImport(UIKit)
+            decodedPreview = previewImageData.flatMap { UIImage(data: $0) }
+            #endif
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(profile.displayName), \(profile.subtitle)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])

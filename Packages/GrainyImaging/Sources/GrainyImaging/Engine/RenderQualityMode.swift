@@ -11,7 +11,7 @@ public enum RenderQualityMode: Sendable, Equatable {
     /// Downsample factor for Gaussian blur pyramids (Bloom & Halation).
     public var blurPyramidScale: CGFloat {
         switch self {
-        case .livePreview: 0.25
+        case .livePreview: 0.20
         case .fullResolution: 0.35
         }
     }

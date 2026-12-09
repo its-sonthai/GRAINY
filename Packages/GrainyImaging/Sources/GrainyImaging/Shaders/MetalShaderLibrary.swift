@@ -24,6 +24,21 @@ public final class MetalShaderLibrary: @unchecked Sendable {
 
     private init() {}
 
+    /// Pre-compiles the Metal shader library and all 4 compute pipelines off the main thread
+    /// to prevent any first-frame stutter when opening the live viewfinder.
+    public func prewarm(device: any MTLDevice) {
+        for fn in KernelFunction.allCases {
+            _ = try? pipeline(for: fn, device: device)
+        }
+    }
+
+    public func prewarmDefaultDeviceInBackground() {
+        Task.detached(priority: .utility) {
+            guard let device = MTLCreateSystemDefaultDevice() else { return }
+            MetalShaderLibrary.shared.prewarm(device: device)
+        }
+    }
+
     public func pipeline(
         for function: KernelFunction,
         device: any MTLDevice

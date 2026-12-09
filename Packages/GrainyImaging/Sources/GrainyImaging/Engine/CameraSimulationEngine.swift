@@ -37,6 +37,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             self.hasMetalDevice = true
             self.isEngineReady = true
             self.ciContext = CIContext(mtlDevice: metalDevice, options: options)
+            MetalShaderLibrary.shared.prewarmDefaultDeviceInBackground()
         } else {
             self.hasMetalDevice = false
             self.isEngineReady = false

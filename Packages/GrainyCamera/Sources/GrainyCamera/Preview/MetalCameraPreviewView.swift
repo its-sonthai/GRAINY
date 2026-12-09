@@ -5,6 +5,7 @@ import Metal
 import MetalKit
 import OSLog
 import SwiftUI
+import os
 
 #if canImport(UIKit)
 import QuartzCore
@@ -29,6 +30,8 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
         view.delegate = context.coordinator
         view.framebufferOnly = false
         view.colorPixelFormat = .bgra8Unorm
+        view.contentScaleFactor = 2.0
+        view.presentsWithTransaction = false
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         view.preferredFramesPerSecond = 60
@@ -51,6 +54,8 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
         private let commandQueue: (any MTLCommandQueue)?
         private let ciContext: CIContext?
         private let frameStore: LiveFrameStore
+        private let inFlightLock = OSAllocatedUnfairLock<Int>(initialState: 0)
+        private let maxInFlightFrames = 2
         private var lastRenderedGeneration: UInt64 = 0
 
         init(frameStore: LiveFrameStore) {
@@ -90,9 +95,28 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                   let commandQueue,
                   let ciContext,
                   view.drawableSize.width > 0,
-                  view.drawableSize.height > 0,
-                  let drawable = view.currentDrawable,
+                  view.drawableSize.height > 0 else {
+                return
+            }
+
+            // Non-blocking frame pacing: skip duplicate draws if GPU already has 2 frames in flight
+            // so view.currentDrawable never stalls the main UI thread.
+            let acquiredSlot = inFlightLock.withLock { count -> Bool in
+                guard count < maxInFlightFrames else { return false }
+                count += 1
+                return true
+            }
+            guard acquiredSlot else { return }
+
+            let releaseSlot: @Sendable () -> Void = { [inFlightLock] in
+                inFlightLock.withLock { count in
+                    count = max(0, count - 1)
+                }
+            }
+
+            guard let drawable = view.currentDrawable,
                   let commandBuffer = commandQueue.makeCommandBuffer() else {
+                releaseSlot()
                 return
             }
 
@@ -107,14 +131,16 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
             if frame.rotationCorrectionDegrees == 90 {
                 ciImage = ciImage.oriented(.right)
             }
-            if let profile = snap.activeProfile {
-                ciImage = snap.filter.renderLiveFrame(ciImage, profile: profile, recipe: snap.activeRecipe)
-            }
 
             let drawableSize = view.drawableSize
             let extent = ciImage.extent
-            guard extent.width > 0, extent.height > 0 else { return }
+            guard extent.width > 0, extent.height > 0 else {
+                releaseSlot()
+                return
+            }
 
+            // Pre-scale & aspect-fill crop to viewfinder drawableSize BEFORE running the 5-stage GPU
+            // film simulation (cuts per-frame pixel throughput by 5x-15x for smooth 60fps preview).
             let scale = max(drawableSize.width / extent.width, drawableSize.height / extent.height)
             let scaledWidth = extent.width * scale
             let scaledHeight = extent.height * scale
@@ -123,15 +149,25 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
 
             let transform = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale)
             let bounds = CGRect(origin: .zero, size: drawableSize)
-            let renderedImage = ciImage
+            var renderedImage = ciImage
                 .transformed(by: transform)
                 .cropped(to: bounds)
+
+            if let profile = snap.activeProfile {
+                renderedImage = snap.filter
+                    .renderLiveFrame(renderedImage, profile: profile, recipe: snap.activeRecipe)
+                    .cropped(to: bounds)
+            }
 
             let destination = CIRenderDestination(
                 mtlTexture: drawable.texture,
                 commandBuffer: commandBuffer
             )
             destination.colorSpace = displayP3ColorSpace
+
+            commandBuffer.addCompletedHandler { _ in
+                releaseSlot()
+            }
 
             do {
                 _ = try ciContext.startTask(
@@ -144,6 +180,7 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                 commandBuffer.commit()
                 lastRenderedGeneration = snap.generation
             } catch {
+                releaseSlot()
                 AppLogger.imaging.error("Metal preview render failed: \(error.localizedDescription)")
             }
         }

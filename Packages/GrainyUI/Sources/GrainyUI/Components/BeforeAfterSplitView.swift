@@ -19,6 +19,10 @@ public struct BeforeAfterSplitView: View {
     @State private var isPeekingOriginal: Bool = false
     @State private var zoomScale: CGFloat = 1.0
     @State private var baseZoomScale: CGFloat = 1.0
+    #if canImport(UIKit)
+    @State private var decodedProcessed: UIImage? = nil
+    @State private var decodedOriginal: UIImage? = nil
+    #endif
 
     public init(
         processedImageData: Data?,
@@ -44,11 +48,11 @@ public struct BeforeAfterSplitView: View {
 
                 if isSplitModeActive, hasOriginal {
                     // Base: Simulated photograph
-                    photoLayer(data: processedImageData)
+                    photoLayer(isOriginal: false)
                         .frame(width: size.width, height: size.height)
 
                     // Left clipped curtain: Untouched Original photograph
-                    photoLayer(data: originalImageData)
+                    photoLayer(isOriginal: true)
                         .frame(width: size.width, height: size.height)
                         .clipShape(HorizontalSplitClipShape(fraction: splitFraction))
 
@@ -68,7 +72,7 @@ public struct BeforeAfterSplitView: View {
                     }
                     .allowsHitTesting(false)
                 } else {
-                    photoLayer(data: (isPeekingOriginal && hasOriginal) ? originalImageData : processedImageData)
+                    photoLayer(isOriginal: isPeekingOriginal && hasOriginal)
                         .frame(width: size.width, height: size.height)
                         .scaleEffect(zoomScale)
                         .animation(.easeOut(duration: 0.12), value: zoomScale)
@@ -130,13 +134,24 @@ public struct BeforeAfterSplitView: View {
                 splitFraction = 0.5
             }
         }
+        .task(id: processedImageData) {
+            #if canImport(UIKit)
+            decodedProcessed = processedImageData.flatMap { UIImage(data: $0) }
+            #endif
+        }
+        .task(id: originalImageData) {
+            #if canImport(UIKit)
+            decodedOriginal = originalImageData.flatMap { UIImage(data: $0) }
+            #endif
+        }
     }
 
     @ViewBuilder
-    private func photoLayer(data: Data?) -> some View {
+    private func photoLayer(isOriginal: Bool) -> some View {
         #if canImport(UIKit)
-        if let data, let uiImage = UIImage(data: data) {
-            Image(uiImage: uiImage)
+        let image = isOriginal ? decodedOriginal : decodedProcessed
+        if let image {
+            Image(uiImage: image)
                 .resizable()
                 .scaledToFit()
         } else {
