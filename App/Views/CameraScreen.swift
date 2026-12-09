@@ -336,7 +336,7 @@ struct CameraScreen: View {
     }
 
     private var topControlBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
             hudPillButton(
                 icon: viewModel.flashMode.symbolName,
                 label: viewModel.flashMode.displayLabel,
@@ -376,11 +376,11 @@ struct CameraScreen: View {
                 viewModel.cycleDateStampStyle()
             }
 
-            Spacer()
+            Spacer(minLength: 2)
 
             hudPillButton(
                 icon: "plusminus",
-                label: String(format: "%+.1f", viewModel.exposureBiasEV),
+                label: abs(viewModel.exposureBiasEV) < 0.05 ? "0.0" : String(format: "%+.1f", viewModel.exposureBiasEV),
                 isActive: viewModel.isExposureDialVisible || abs(viewModel.exposureBiasEV) > 0.05
             ) {
                 GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
@@ -394,9 +394,9 @@ struct CameraScreen: View {
                 viewModel.isCameraLabPresented = true
             } label: {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(viewModel.activeRecipe != nil ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 30, height: 30)
                     .background(GrainyColors.charcoalElevated)
                     .overlay(
                         RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
@@ -588,17 +588,19 @@ struct CameraScreen: View {
 
     private func hudPillButton(icon: String?, label: String, isActive: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 10, weight: .medium))
                 }
                 Text(label)
                     .font(GrainyTypography.instrumentSmall)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(isActive ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 7)
             .padding(.vertical, 6)
             .background(GrainyColors.charcoalElevated)
             .overlay(

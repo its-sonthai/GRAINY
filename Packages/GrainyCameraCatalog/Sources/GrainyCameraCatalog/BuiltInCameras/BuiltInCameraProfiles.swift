@@ -35,18 +35,18 @@ public enum BuiltInCameraProfiles {
                 0.02, 0.99, -0.01,
                 0.01, 0.04,  0.95
             ]),
-            shadowTint: RGBVector(r: 0.012, g: 0.008, b: 0.002),
-            highlightTint: RGBVector(r: 0.024, g: 0.018, b: 0.004),
+            shadowTint: RGBVector(r: 0.008, g: 0.006, b: 0.002),
+            highlightTint: RGBVector(r: 0.012, g: 0.009, b: 0.002),
             skinToneProtection: 0.90
         ),
         toneResponse: ToneResponseProfile(
-            exposureEV: 0.18,
+            exposureEV: 0.0,
             contrast: 0.94,
             highlightRolloff: 0.88,
-            highlightCompressionKnee: 0.68,
-            shadowLift: 0.08,
-            fadeBlackPoint: 0.042,
-            toneCurvePoints: [0.04, 0.27, 0.53, 0.77, 0.95]
+            highlightCompressionKnee: 0.65,
+            shadowLift: 0.04,
+            fadeBlackPoint: 0.028,
+            toneCurvePoints: [0.03, 0.25, 0.51, 0.75, 0.94]
         ),
         texture: TextureProfile(
             grainModel: .silverHalideColor,
@@ -58,12 +58,12 @@ public enum BuiltInCameraProfiles {
             sharpness: -0.06
         ),
         optics: OpticalProfile(
-            halationIntensity: 0.08,
-            halationThreshold: 0.90,
+            halationIntensity: 0.06,
+            halationThreshold: 0.92,
             halationRadiusRatio: 0.014,
-            bloomIntensity: 0.24,
-            bloomThreshold: 0.74,
-            bloomRadiusRatio: 0.022,
+            bloomIntensity: 0.14,
+            bloomThreshold: 0.82,
+            bloomRadiusRatio: 0.020,
             vignetteIntensity: 0.14,
             vignetteFalloff: 0.82,
             chromaticAberrationRatio: 0.0003,
@@ -115,13 +115,13 @@ public enum BuiltInCameraProfiles {
             skinToneProtection: 0.72
         ),
         toneResponse: ToneResponseProfile(
-            exposureEV: 0.08,
+            exposureEV: 0.0,
             contrast: 1.08,
-            highlightRolloff: 0.72,
-            highlightCompressionKnee: 0.74,
-            shadowLift: 0.03,
-            fadeBlackPoint: 0.030,
-            toneCurvePoints: [0.03, 0.24, 0.51, 0.78, 0.97]
+            highlightRolloff: 0.74,
+            highlightCompressionKnee: 0.72,
+            shadowLift: 0.02,
+            fadeBlackPoint: 0.024,
+            toneCurvePoints: [0.02, 0.24, 0.50, 0.77, 0.96]
         ),
         texture: TextureProfile(
             grainModel: .silverHalideColor,
@@ -265,13 +265,13 @@ public enum BuiltInCameraProfiles {
             skinToneProtection: 0.95
         ),
         toneResponse: ToneResponseProfile(
-            exposureEV: 0.12,
+            exposureEV: 0.0,
             contrast: 0.88,
             highlightRolloff: 0.92,
             highlightCompressionKnee: 0.62,
-            shadowLift: 0.12,
-            fadeBlackPoint: 0.048,
-            toneCurvePoints: [0.05, 0.29, 0.53, 0.76, 0.94]
+            shadowLift: 0.09,
+            fadeBlackPoint: 0.036,
+            toneCurvePoints: [0.04, 0.28, 0.52, 0.75, 0.94]
         ),
         texture: TextureProfile(
             grainModel: .silverHalideColor,
@@ -284,11 +284,11 @@ public enum BuiltInCameraProfiles {
         ),
         optics: OpticalProfile(
             halationIntensity: 0.06,
-            halationThreshold: 0.88,
+            halationThreshold: 0.90,
             halationRadiusRatio: 0.016,
-            bloomIntensity: 0.36,
-            bloomThreshold: 0.70,
-            bloomRadiusRatio: 0.030,
+            bloomIntensity: 0.22,
+            bloomThreshold: 0.78,
+            bloomRadiusRatio: 0.026,
             vignetteIntensity: 0.16,
             vignetteFalloff: 0.88,
             chromaticAberrationRatio: 0.0002,

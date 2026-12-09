@@ -561,13 +561,19 @@ public final class CameraViewModel {
 
     private func loadLatestFilmstripThumbnail() async {
         guard !isFilmstripSealedByBlindRoll else {
+            lastCapturedPhoto = nil
             lastCapturedThumbnailData = nil
             return
         }
-        guard let latest = try? photoStore?.latestPhoto() else { return }
+        guard let latest = try? photoStore?.latestPhoto() else {
+            lastCapturedPhoto = nil
+            lastCapturedThumbnailData = nil
+            return
+        }
         if let rollID = latest.filmRollID,
            let sealed = try? rollStore?.sealedBlindRollIDs(),
            sealed.contains(rollID) {
+            lastCapturedPhoto = nil
             lastCapturedThumbnailData = nil
             return
         }

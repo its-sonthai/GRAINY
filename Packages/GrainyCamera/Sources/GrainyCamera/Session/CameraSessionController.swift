@@ -390,11 +390,10 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
-            // Keep live 8-bit BGRA preview strictly SDR so Core Image linear-light simulation
-            // never receives HDR/EDR-boosted preview frames that blow out highlights.
+            // Allow Apple's real-time dual-exposure SDR HDR fusion into 8-bit 32BGRA so bright lights
+            // in dark rooms are highlight-protected instead of blowing out under single-exposure metering.
             if device.activeFormat.isVideoHDRSupported, device.activeColorSpace != .HLG_BT2020 {
-                device.automaticallyAdjustsVideoHDREnabled = false
-                device.isVideoHDREnabled = false
+                device.automaticallyAdjustsVideoHDREnabled = true
             }
             let targetWideZoom = CGFloat(wideBaselineZoomFactor)
             if targetWideZoom >= device.minAvailableVideoZoomFactor,

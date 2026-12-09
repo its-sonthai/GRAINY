@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftUI
 
 #if canImport(UIKit)
@@ -19,6 +20,8 @@ public struct BeforeAfterSplitView: View {
     @State private var isPeekingOriginal: Bool = false
     @State private var zoomScale: CGFloat = 1.0
     @State private var baseZoomScale: CGFloat = 1.0
+    @State private var panOffset: CGSize = .zero
+    @State private var basePanOffset: CGSize = .zero
     #if canImport(UIKit)
     @State private var decodedProcessed: UIImage? = nil
     @State private var decodedOriginal: UIImage? = nil
@@ -75,22 +78,50 @@ public struct BeforeAfterSplitView: View {
                     photoLayer(isOriginal: isPeekingOriginal && hasOriginal)
                         .frame(width: size.width, height: size.height)
                         .scaleEffect(zoomScale)
-                        .animation(.easeOut(duration: 0.12), value: zoomScale)
+                        .offset(panOffset)
                         .gesture(
                             MagnifyGesture()
                                 .onChanged { value in
                                     let target = baseZoomScale * value.magnification
                                     zoomScale = min(max(target, 1.0), 4.0)
+                                    if zoomScale <= 1.01 {
+                                        panOffset = .zero
+                                        basePanOffset = .zero
+                                    }
                                 }
                                 .onEnded { _ in
                                     baseZoomScale = zoomScale
+                                    if zoomScale <= 1.01 {
+                                        withAnimation(.easeOut(duration: 0.16)) {
+                                            zoomScale = 1.0
+                                            baseZoomScale = 1.0
+                                            panOffset = .zero
+                                            basePanOffset = .zero
+                                        }
+                                    }
+                                }
+                        )
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 8)
+                                .onChanged { value in
+                                    guard zoomScale > 1.05 else { return }
+                                    let maxX = size.width * (zoomScale - 1.0) * 0.5
+                                    let maxY = size.height * (zoomScale - 1.0) * 0.5
+                                    let nextX = min(max(basePanOffset.width + value.translation.width, -maxX), maxX)
+                                    let nextY = min(max(basePanOffset.height + value.translation.height, -maxY), maxY)
+                                    panOffset = CGSize(width: nextX, height: nextY)
+                                }
+                                .onEnded { _ in
+                                    basePanOffset = panOffset
                                 }
                         )
                         .onTapGesture(count: 2) {
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
                                 if zoomScale > 1.1 {
                                     zoomScale = 1.0
                                     baseZoomScale = 1.0
+                                    panOffset = .zero
+                                    basePanOffset = .zero
                                 } else {
                                     zoomScale = 2.2
                                     baseZoomScale = 2.2
@@ -131,20 +162,47 @@ public struct BeforeAfterSplitView: View {
             if active {
                 zoomScale = 1.0
                 baseZoomScale = 1.0
+                panOffset = .zero
+                basePanOffset = .zero
                 splitFraction = 0.5
             }
         }
         .task(id: processedImageData) {
             #if canImport(UIKit)
-            decodedProcessed = processedImageData.flatMap { UIImage(data: $0) }
+            let data = processedImageData
+            decodedProcessed = await Self.decodeDisplayImage(from: data, maxPixelSize: 2048)
             #endif
         }
         .task(id: originalImageData) {
             #if canImport(UIKit)
-            decodedOriginal = originalImageData.flatMap { UIImage(data: $0) }
+            let data = originalImageData
+            decodedOriginal = await Self.decodeDisplayImage(from: data, maxPixelSize: 2048)
             #endif
         }
     }
+
+    #if canImport(UIKit)
+    /// Downsamples 12MP-48MP captures off the main thread to a crisp 2048px GPU display texture
+    /// so pinch-to-zoom and split-curtain drags stay locked at 60/120fps without altering export files.
+    nonisolated private static func decodeDisplayImage(from data: Data?, maxPixelSize: Int) async -> UIImage? {
+        guard let data else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+                return UIImage(data: data)
+            }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return UIImage(cgImage: cgImage)
+            }
+            return UIImage(data: data)
+        }.value
+    }
+    #endif
 
     @ViewBuilder
     private func photoLayer(isOriginal: Bool) -> some View {
