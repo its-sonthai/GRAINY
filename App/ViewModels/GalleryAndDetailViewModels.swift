@@ -159,7 +159,6 @@ public final class GalleryViewModel {
 public final class PhotoDetailViewModel {
     private let photoVault: any PhotoVaultServicing
     private let photoStore: (any PhotoRecordStoring)?
-    private let rollStore: (any FilmRollRecordStoring)?
     private let photoExporter: any PhotoLibraryExporting
     private let catalogService: any CameraCatalogServicing
     private let entitlementService: any EntitlementServicing
