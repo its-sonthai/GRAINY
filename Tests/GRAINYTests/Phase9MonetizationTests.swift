@@ -196,10 +196,15 @@ final class Phase9MonetizationTests: XCTestCase {
 
     @MainActor
     func testPaywallViewModelPurchaseCancellationAndRestoreFlow() async {
+        @MainActor
+        final class CallbackCounter {
+            var value = 0
+        }
+
         let backend = MockMonetizationBackend(isConfigured: true)
         let service = RevenueCatEntitlementService(backend: backend)
         let analytics = GrainyAnalyticsService(isEnabled: true)
-        var refreshCallbackCount = 0
+        let refreshCounter = CallbackCounter()
 
         let paywallVM = PaywallViewModel(
             context: .lockedCamera(
@@ -209,7 +214,7 @@ final class Phase9MonetizationTests: XCTestCase {
             entitlementService: service,
             analyticsService: analytics,
             onEntitlementsUpdated: {
-                refreshCallbackCount += 1
+                refreshCounter.value += 1
             }
         )
 
@@ -223,7 +228,7 @@ final class Phase9MonetizationTests: XCTestCase {
         await paywallVM.purchaseSelected()
         XCTAssertFalse(paywallVM.didCompletePurchase)
         XCTAssertFalse(paywallVM.subscriptionState.isProActive)
-        XCTAssertEqual(refreshCallbackCount, 0)
+        XCTAssertEqual(refreshCounter.value, 0)
 
         // Purchasing Annual Pro unlocks everything and fires refresh callback
         paywallVM.selectProduct(RevenueCatConfiguration.ProductID.proAnnual)
@@ -231,14 +236,14 @@ final class Phase9MonetizationTests: XCTestCase {
         XCTAssertTrue(paywallVM.didCompletePurchase)
         XCTAssertTrue(paywallVM.subscriptionState.isProActive)
         XCTAssertEqual(paywallVM.subscriptionState.plan, .annual)
-        XCTAssertEqual(refreshCallbackCount, 1)
+        XCTAssertEqual(refreshCounter.value, 1)
 
         // Restore purchases verifies active entitlements cleanly
         await paywallVM.restorePurchases()
         let restoreCount = await backend.restoreCallCount
         XCTAssertEqual(restoreCount, 1)
         XCTAssertTrue(paywallVM.subscriptionState.isProActive)
-        XCTAssertEqual(refreshCallbackCount, 2)
+        XCTAssertEqual(refreshCounter.value, 2)
     }
 
     func testAccountIdentitySyncLinksAndUnlinksRevenueCatUserID() async {

@@ -277,8 +277,9 @@ final class Phase10PerformanceAndReleaseTests: XCTestCase {
         let missingBytes = await vault.fileSizeBytes(for: "processed/does_not_exist.heic")
         XCTAssertEqual(missingBytes, 0)
 
-        // Placeholder secrets must never activate live backends
-        XCTAssertNil(RevenueCatConfiguration.loadFromBundle(.main))
-        XCTAssertNil(SupabaseConfiguration.fromBundle(.main))
+        // Test bundle without app secrets must never activate live backends (remains safe even when Secrets.xcconfig is configured for the app)
+        let testBundle = Bundle(for: Self.self)
+        XCTAssertNil(RevenueCatConfiguration.loadFromBundle(testBundle))
+        XCTAssertNil(SupabaseConfiguration.fromBundle(testBundle))
     }
 }

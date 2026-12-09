@@ -196,7 +196,7 @@ public final class CameraLabViewModel {
 
         let isNewEntry = asNewCopy || !isEditingExistingSavedRecipe
         if isNewEntry && !subscriptionState.canCreateCustomRecipe(existingCount: savedRecipes.count) {
-            statusMessage = "Free tier includes up to \(SubscriptionState.freeTierCustomRecipeLimit) custom recipes. Upgrade to GRAINY Pro (Phase 9) for unlimited recipes, or edit/delete an existing recipe."
+            statusMessage = "Free tier includes up to \(SubscriptionState.freeTierCustomRecipeLimit) custom recipes. Upgrade to GRAINY Pro for unlimited recipes, or edit/delete an existing recipe."
             return nil
         }
 

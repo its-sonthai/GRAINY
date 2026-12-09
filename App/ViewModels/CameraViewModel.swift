@@ -253,7 +253,7 @@ public final class CameraViewModel {
             return
         }
         guard subscriptionState.canAccess(profile.accessTier) else {
-            statusNotice = "\(profile.displayName) requires GRAINY Pro or its Camera Pack (RevenueCat activates in Phase 9)."
+            statusNotice = "\(profile.displayName) requires GRAINY Pro or its Camera Pack."
             return
         }
 

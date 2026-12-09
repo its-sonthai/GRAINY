@@ -305,7 +305,7 @@ public final class PhotoDetailViewModel {
         guard let photo = currentPhoto else { return }
 
         if variant == .processedFullResolution && !subscriptionState.isProActive {
-            statusMessage = "Full Native Sensor Export (12MP–48MP) requires GRAINY Pro (RevenueCat activates in Phase 9). Use Standard Export (2400px Display P3) on the Free tier."
+            statusMessage = "Full Native Sensor Export (12MP–48MP) requires GRAINY Pro. Use Standard Export (2400px Display P3) on the Free tier."
             return
         }
 

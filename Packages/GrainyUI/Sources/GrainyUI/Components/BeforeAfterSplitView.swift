@@ -186,7 +186,7 @@ public struct BeforeAfterSplitView: View {
     /// so pinch-to-zoom and split-curtain drags stay locked at 60/120fps without altering export files.
     nonisolated private static func decodeDisplayImage(from data: Data?, maxPixelSize: Int) async -> UIImage? {
         guard let data else { return nil }
-        return await Task.detached(priority: .userInitiated) {
+        return await Task.detached(priority: .userInitiated) { () -> UIImage? in
             guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
                 return UIImage(data: data)
             }

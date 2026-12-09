@@ -153,9 +153,11 @@ public actor RevenueCatSDKBackend: MonetizationBackend {
             }
         }
 
-        subscriptions.sort { lhs, _ in
-            if case .annualSubscription = lhs.kind { return true }
-            return false
+        subscriptions.sort { lhs, rhs in
+            let lhsAnnual = (lhs.kind == .annualSubscription)
+            let rhsAnnual = (rhs.kind == .annualSubscription)
+            if lhsAnnual != rhsAnnual { return lhsAnnual }
+            return lhs.id < rhs.id
         }
 
         return MonetizationOfferingsSnapshot(

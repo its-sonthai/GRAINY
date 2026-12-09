@@ -58,7 +58,10 @@ struct ProfileScreen: View {
                     hapticsEnabled: hapticsEnabled,
                     onUseRecipeInCamera: onSelectRecipeForShooting,
                     onPhotoReRendered: nil,
-                    onOpenPaywall: onOpenPaywall
+                    onOpenPaywall: { context in
+                        isLabPresented = false
+                        onOpenPaywall(context)
+                    }
                 )
             }
             .confirmationDialog(
