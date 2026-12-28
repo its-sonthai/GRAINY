@@ -19,6 +19,7 @@ public final class FilmRollViewModel {
     public private(set) var rolls: [FilmRoll] = []
     public private(set) var activeRoll: FilmRoll? = nil
     public private(set) var availableCameras: [CameraProfile]
+    public private(set) var availableFilmStocks: [FilmStock]
     public private(set) var savedRecipes: [CameraRecipe] = []
     public private(set) var subscriptionState: SubscriptionState = .free
 
@@ -26,6 +27,7 @@ public final class FilmRollViewModel {
     public var newRollTitle: String = ""
     public var selectedCapacity: FilmRollCapacity = .twelve
     public var selectedCamera: CameraProfile
+    public var selectedFilmStock: FilmStock? = nil
     public var selectedRecipe: CameraRecipe? = nil
     public var isBlindModeEnabled: Bool = false
 
@@ -58,6 +60,7 @@ public final class FilmRollViewModel {
         self.analyticsService = analyticsService
 
         self.availableCameras = catalogService.allProfiles()
+        self.availableFilmStocks = catalogService.allFilmStocks()
         self.selectedCamera = catalogService.defaultProfile()
     }
 
@@ -99,7 +102,14 @@ public final class FilmRollViewModel {
             return nil
         }
 
-        let defaultTitle = "\(selectedCamera.displayName) Roll #\(rolls.count + 1)"
+        if let stock = selectedFilmStock, !subscriptionState.canAccessFilmStock(stock) {
+            statusMessage = "\(stock.name) requires GRAINY Pro."
+            return nil
+        }
+
+        let stockName = selectedFilmStock?.name
+        let defaultTitle = stockName.map { "\($0) Roll #\(rolls.count + 1)" }
+            ?? "\(selectedCamera.displayName) Roll #\(rolls.count + 1)"
         let title = newRollTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedTitle = title.isEmpty ? defaultTitle : title
 
@@ -108,6 +118,8 @@ public final class FilmRollViewModel {
             cameraID: selectedCamera.id,
             cameraDisplayName: selectedCamera.displayName,
             recipeID: selectedRecipe?.id,
+            filmStockID: selectedFilmStock?.id,
+            filmStockName: selectedFilmStock?.name,
             capacity: selectedCapacity,
             capturedCount: 0,
             isBlindMode: isBlindModeEnabled,

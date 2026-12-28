@@ -19,6 +19,9 @@ public struct CameraViewfinderSurface: View {
     private let showCompositionGrid: Bool
     private let shutterAnimationID: Int
     private let useFlashStrobeOnShutter: Bool
+    private let isFilmAdvancing: Bool
+    private let isFlashCharging: Bool
+    private let activeSimulationLabel: String?
     private let countdownRemaining: Int?
     private let onFocusTap: (NormalizedPoint) -> Void
     private let onZoomChanged: (Double) -> Void
@@ -44,6 +47,9 @@ public struct CameraViewfinderSurface: View {
         showCompositionGrid: Bool = false,
         shutterAnimationID: Int,
         useFlashStrobeOnShutter: Bool,
+        isFilmAdvancing: Bool = false,
+        isFlashCharging: Bool = false,
+        activeSimulationLabel: String? = nil,
         countdownRemaining: Int?,
         onFocusTap: @escaping (NormalizedPoint) -> Void,
         onZoomChanged: @escaping (Double) -> Void,
@@ -62,6 +68,9 @@ public struct CameraViewfinderSurface: View {
         self.showCompositionGrid = showCompositionGrid
         self.shutterAnimationID = shutterAnimationID
         self.useFlashStrobeOnShutter = useFlashStrobeOnShutter
+        self.isFilmAdvancing = isFilmAdvancing
+        self.isFlashCharging = isFlashCharging
+        self.activeSimulationLabel = activeSimulationLabel
         self.countdownRemaining = countdownRemaining
         self.onFocusTap = onFocusTap
         self.onZoomChanged = onZoomChanged
@@ -94,8 +103,31 @@ public struct CameraViewfinderSurface: View {
                     OpticalViewfinderGuides(
                         profile: activeCamera,
                         flashMode: flashMode,
-                        dateStamp: dateStampStyle
+                        dateStamp: dateStampStyle,
+                        isFlashCharging: isFlashCharging,
+                        activeSimulationLabel: activeSimulationLabel
                     )
+                }
+
+                if isFilmAdvancing {
+                    HStack(spacing: 6) {
+                        Image(systemName: "film")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("ADVANCING FILM...")
+                            .font(GrainyTypography.instrumentSmall)
+                            .tracking(1.1)
+                    }
+                    .foregroundStyle(GrainyColors.meterAmber)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(GrainyColors.charcoalPrimary.opacity(0.84))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                            .strokeBorder(GrainyColors.meterAmber.opacity(0.5), lineWidth: 0.75)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    .allowsHitTesting(false)
                 }
 
                 if let reticlePoint = focusReticlePoint, focusReticleVisible {
@@ -327,6 +359,8 @@ private struct OpticalViewfinderGuides: View {
     let profile: CameraProfile
     let flashMode: FlashMode
     let dateStamp: DateStampStyle
+    let isFlashCharging: Bool
+    let activeSimulationLabel: String?
 
     var body: some View {
         GeometryReader { proxy in
@@ -336,6 +370,124 @@ private struct OpticalViewfinderGuides: View {
 
             ZStack {
                 switch profile.framing.viewfinderOverlay {
+                case .digitalEVF:
+                    // Minimalist Fujifilm / Leica-inspired hybrid EVF corner ticks & level horizon
+                    Path { path in
+                        let inset: CGFloat = 14
+                        let arm: CGFloat = 14
+                        path.move(to: CGPoint(x: inset, y: inset + arm))
+                        path.addLine(to: CGPoint(x: inset, y: inset))
+                        path.addLine(to: CGPoint(x: inset + arm, y: inset))
+
+                        path.move(to: CGPoint(x: w - inset - arm, y: inset))
+                        path.addLine(to: CGPoint(x: w - inset, y: inset))
+                        path.addLine(to: CGPoint(x: w - inset, y: inset + arm))
+
+                        path.move(to: CGPoint(x: inset, y: h - inset - arm))
+                        path.addLine(to: CGPoint(x: inset, y: h - inset))
+                        path.addLine(to: CGPoint(x: inset + arm, y: h - inset))
+
+                        path.move(to: CGPoint(x: w - inset - arm, y: h - inset))
+                        path.addLine(to: CGPoint(x: w - inset, y: h - inset))
+                        path.addLine(to: CGPoint(x: w - inset, y: h - inset - arm))
+
+                        // Subtle center horizon level marks
+                        let cy = h * 0.5
+                        path.move(to: CGPoint(x: w * 0.36, y: cy))
+                        path.addLine(to: CGPoint(x: w * 0.43, y: cy))
+                        path.move(to: CGPoint(x: w * 0.57, y: cy))
+                        path.addLine(to: CGPoint(x: w * 0.64, y: cy))
+                    }
+                    .stroke(GrainyColors.ivoryPrimary.opacity(0.38), lineWidth: 0.85)
+
+                    VStack {
+                        HStack {
+                            Text(activeSimulationLabel ?? profile.experience.filmStockCode)
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.meterAmber)
+                            Spacer()
+                            Text("\(profile.experience.defaultShutterLabel) · \(profile.experience.defaultApertureLabel)")
+                                .font(GrainyTypography.instrumentSmall)
+                                .monospacedDigit()
+                                .foregroundStyle(GrainyColors.ivoryPrimary.opacity(0.75))
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+
+                case .slrSplitPrism:
+                    // Classic 1970s mechanical SLR microprism collar & horizontal split-image circle
+                    ZStack {
+                        Circle()
+                            .strokeBorder(GrainyColors.ivoryPrimary.opacity(0.32), lineWidth: 1.0)
+                            .frame(width: 58, height: 58)
+                        Circle()
+                            .strokeBorder(GrainyColors.ivoryPrimary.opacity(0.22), style: StrokeStyle(lineWidth: 2, dash: [2, 2]))
+                            .frame(width: 44, height: 44)
+                        Rectangle()
+                            .fill(GrainyColors.ivoryPrimary.opacity(0.32))
+                            .frame(width: 26, height: 0.75)
+                    }
+
+                case .mediumFormatWaist:
+                    // 6x6 waist-level ground glass grid & center cross
+                    Path { path in
+                        path.move(to: CGPoint(x: w * 0.5, y: 16))
+                        path.addLine(to: CGPoint(x: w * 0.5, y: h - 16))
+                        path.move(to: CGPoint(x: 16, y: h * 0.5))
+                        path.addLine(to: CGPoint(x: w - 16, y: h * 0.5))
+                    }
+                    .stroke(GrainyColors.ivoryPrimary.opacity(0.16), lineWidth: 0.75)
+
+                    RoundedRectangle(cornerRadius: 2)
+                        .strokeBorder(accent.opacity(0.45), lineWidth: 1)
+                        .padding(12)
+
+                case .instantFrame:
+                    // Instant film framing margin guide
+                    RoundedRectangle(cornerRadius: 2)
+                        .strokeBorder(GrainyColors.ivoryPrimary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .padding(14)
+
+                    VStack {
+                        HStack {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(isFlashCharging ? GrainyColors.safelightCrimson : GrainyColors.sageOlive)
+                                    .frame(width: 6, height: 6)
+                                Text(isFlashCharging ? "FLASH CHARGING" : "INSTANT READY")
+                                    .font(GrainyTypography.instrumentSmall)
+                                    .foregroundStyle(isFlashCharging ? GrainyColors.safelightCrimson : GrainyColors.ivoryPrimary.opacity(0.8))
+                            }
+                            Spacer()
+                            Text(profile.experience.isoLabel)
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.ivoryPrimary.opacity(0.75))
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+
+                case .nightMeter:
+                    // Low-light tungsten exposure meter & subtle red night-vision ticks
+                    VStack {
+                        HStack {
+                            Text("800T · TUNGSTEN")
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.safelightCrimson)
+                            Spacer()
+                            Text("HALATION ACTIVE")
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.meterAmber.opacity(0.85))
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+
+                    Circle()
+                        .strokeBorder(GrainyColors.safelightCrimson.opacity(0.42), lineWidth: 1)
+                        .frame(width: 34, height: 34)
+
                 case .rangefinderFramelines:
                     Path { path in
                         let inset: CGFloat = 18
@@ -420,11 +572,11 @@ private struct OpticalViewfinderGuides: View {
                         HStack {
                             HStack(spacing: 5) {
                                 Circle()
-                                    .fill(flashMode == .on ? GrainyColors.meterAmber : GrainyColors.etchedSilver.opacity(0.35))
+                                    .fill(isFlashCharging ? GrainyColors.safelightCrimson : (flashMode == .on ? GrainyColors.meterAmber : GrainyColors.etchedSilver.opacity(0.35)))
                                     .frame(width: 6, height: 6)
-                                Text(flashMode == .on ? "FLASH READY" : "FLASH OFF")
+                                Text(isFlashCharging ? "FLASH CHARGING..." : (flashMode == .on ? "FLASH READY" : "FLASH OFF"))
                                     .font(GrainyTypography.instrumentSmall)
-                                    .foregroundStyle(flashMode == .on ? GrainyColors.meterAmber : GrainyColors.etchedSilver.opacity(0.6))
+                                    .foregroundStyle(isFlashCharging ? GrainyColors.safelightCrimson : (flashMode == .on ? GrainyColors.meterAmber : GrainyColors.etchedSilver.opacity(0.6)))
                             }
                             Spacer()
                             Text(profile.experience.isoLabel)
@@ -439,7 +591,61 @@ private struct OpticalViewfinderGuides: View {
                         .strokeBorder(GrainyColors.ivoryPrimary.opacity(0.32), lineWidth: 1)
                         .frame(width: 28, height: 28)
 
-                case .minimal, .halfFrameSplit, .super8Gate:
+                case .halfFrameSplit:
+                    Path { path in
+                        let inset: CGFloat = 16
+                        path.addRect(CGRect(x: inset, y: inset, width: w - inset * 2, height: h - inset * 2))
+                    }
+                    .stroke(accent.opacity(0.40), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+
+                    VStack {
+                        HStack {
+                            Text("HALF-FRAME 18×24")
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.meterAmber)
+                            Spacer()
+                            Text(profile.experience.isoLabel)
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.ivoryPrimary.opacity(0.75))
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+
+                case .super8Gate:
+                    Path { path in
+                        let inset: CGFloat = 14
+                        let corner: CGFloat = 14
+                        path.move(to: CGPoint(x: inset, y: inset + corner))
+                        path.addLine(to: CGPoint(x: inset, y: inset))
+                        path.addLine(to: CGPoint(x: inset + corner, y: inset))
+                        path.move(to: CGPoint(x: w - inset - corner, y: inset))
+                        path.addLine(to: CGPoint(x: w - inset, y: inset))
+                        path.addLine(to: CGPoint(x: w - inset, y: inset + corner))
+                        path.move(to: CGPoint(x: inset, y: h - inset - corner))
+                        path.addLine(to: CGPoint(x: inset, y: h - inset))
+                        path.addLine(to: CGPoint(x: inset + corner, y: h - inset))
+                        path.move(to: CGPoint(x: w - inset - corner, y: h - inset))
+                        path.addLine(to: CGPoint(x: w - inset, y: h - inset))
+                        path.addLine(to: CGPoint(x: w - inset, y: h - inset - corner))
+                    }
+                    .stroke(GrainyColors.meterAmber.opacity(0.55), lineWidth: 1)
+
+                    VStack {
+                        HStack {
+                            Text("16MM CINE GATE · 24FPS")
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.meterAmber)
+                            Spacer()
+                            Text(profile.experience.filmStockCode)
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.ivoryPrimary.opacity(0.75))
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+
+                case .minimal:
                     EmptyView()
                 }
 

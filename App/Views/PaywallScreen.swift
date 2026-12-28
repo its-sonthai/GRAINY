@@ -28,6 +28,7 @@ struct PaywallScreen: View {
                     VStack(alignment: .leading, spacing: GrainySpacing.lg) {
                         editorialHeader
                         photographicTriptych
+                        freeVsProComparisonTable
                         craftHighlights
                         subscriptionPlansSection
                         cameraPacksSection
@@ -124,6 +125,72 @@ struct PaywallScreen: View {
             stockLabel: label,
             accentHex: accent
         )
+    }
+
+    private var freeVsProComparisonTable: some View {
+        let rows: [(String, String, String)] = [
+            ("Cameras", "9 Free Bodies", "All 21 Bodies"),
+            ("Film Stocks", "9 Free Stocks", "All 19 Stocks"),
+            ("Simulations", "6 Core Sims", "All 11 Sims"),
+            ("Custom Recipes", "Up to 3", "Unlimited + JSON"),
+            ("Film Rolls", "12 EXP", "12 / 24 / 36 + Blind"),
+            ("Photo Export", "2400px · No Mark", "Native 48MP P3")
+        ]
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("FREE VS. GRAINY PRO", vi: "SO SÁNH MIỄN PHÍ & GRAINY PRO", language: language))
+                .font(GrainyTypography.sectionKicker)
+                .tracking(1.2)
+                .foregroundStyle(GrainyColors.etchedSilver)
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("FEATURE")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("FREE")
+                        .frame(width: 92, alignment: .center)
+                    Text("PRO")
+                        .foregroundStyle(GrainyColors.meterAmber)
+                        .frame(width: 98, alignment: .trailing)
+                }
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(GrainyColors.etchedSilver)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(GrainyColors.anodizedMetal)
+
+                ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
+                    HStack {
+                        Text(row.0)
+                            .font(GrainyTypography.uiCaption)
+                            .foregroundStyle(GrainyColors.ivoryPrimary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(row.1)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(GrainyColors.etchedSilver)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 92, alignment: .center)
+                        Text(row.2)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(GrainyColors.meterAmber)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 98, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+
+                    if idx < rows.count - 1 {
+                        Rectangle().fill(GrainyColors.hairlineDark).frame(height: 0.5)
+                    }
+                }
+            }
+            .background(GrainyColors.charcoalElevated)
+            .overlay(
+                RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
+                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+        }
     }
 
     private var craftHighlights: some View {

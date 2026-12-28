@@ -1,7 +1,84 @@
 import Foundation
 
-/// The five virtual camera families that organize GRAINY's collection.
+/// High-level photography collection grouping matching Digital, Analog Film, and Special cameras.
+public enum CameraCollectionGroup: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case digital
+    case analog
+    case special
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .digital: "Digital Cameras"
+        case .analog: "Analog Film"
+        case .special: "Special Cameras"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .digital: "DIGITAL"
+        case .analog: "ANALOG"
+        case .special: "SPECIAL"
+        }
+    }
+
+    public var editorialDescription: String {
+        switch self {
+        case .digital:
+            "Fujifilm-inspired digital bodies with customizable film simulations, dynamic range, and custom recipes."
+        case .analog:
+            "35mm rangefinders, SLRs, disposables, half-frame, medium format, and instant cameras with interchangeable film rolls."
+        case .special:
+            "CCD digicams, early-2000s compacts, direct-flash party cameras, soft-focus optics, night 800T, and cinema stocks."
+        }
+    }
+}
+
+/// Adaptive shooting workflow mode governing viewfinder telemetry and hardware-inspired controls.
+public enum CameraShootingMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case digitalSimulation
+    case analogFilm
+    case instant
+    case special
+}
+
+/// Hardware illustration silhouette style for each virtual camera body.
+public enum CameraBodyStyle: String, Codable, CaseIterable, Hashable, Sendable {
+    case digitalX100
+    case digitalXPro
+    case digitalXT
+    case digitalGFX
+    case pointAndShoot35
+    case disposablePlastic
+    case vintageCompact
+    case classicSLR
+    case halfFrame
+    case mediumFormat
+    case instantSquare
+    case ccdCompact
+    case earlyDigicam
+    case retroFlash
+    case softFocus
+    case nightFilm
+    case cinema16mm
+}
+
+/// Focus mode hint for digital simulation controls (distinguishing hardware AF from simulated focus cues).
+public enum FocusControlMode: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case autoContinuous = "AF-C"
+    case singleAF = "AF-S"
+    case zoneAF = "ZONE"
+    case manualHint = "MF"
+
+    public var id: String { rawValue }
+    public var displayLabel: String { rawValue }
+}
+
+/// The virtual camera families that organize GRAINY's collection.
 public enum CameraCategory: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case digitalSimulation
     case film
     case ccdDigital
     case disposable
@@ -10,8 +87,17 @@ public enum CameraCategory: String, Codable, CaseIterable, Hashable, Sendable, I
 
     public var id: String { rawValue }
 
+    public var collectionGroup: CameraCollectionGroup {
+        switch self {
+        case .digitalSimulation: .digital
+        case .film, .disposable: .analog
+        case .ccdDigital, .experimental, .videoCinema: .special
+        }
+    }
+
     public var displayName: String {
         switch self {
+        case .digitalSimulation: "Digital Simulation"
         case .film: "Film Camera"
         case .ccdDigital: "CCD Digital"
         case .disposable: "Disposable"
@@ -22,16 +108,19 @@ public enum CameraCategory: String, Codable, CaseIterable, Hashable, Sendable, I
 
     public var shortLabel: String {
         switch self {
+        case .digitalSimulation: "DIGITAL"
         case .film: "FILM"
         case .ccdDigital: "CCD"
         case .disposable: "DISPOSABLE"
-        case .experimental: "LAB"
+        case .experimental: "SPECIAL"
         case .videoCinema: "CINEMA"
         }
     }
 
     public var editorialDescription: String {
         switch self {
+        case .digitalSimulation:
+            "Fujifilm-inspired digital cameras with real-time film simulations and customizable color recipes."
         case .film:
             "Organic silver-halide emulsion curves, warm highlight roll-off, and tactile grain."
         case .ccdDigital:
@@ -39,24 +128,26 @@ public enum CameraCategory: String, Codable, CaseIterable, Hashable, Sendable, I
         case .disposable:
             "Direct point-and-shoot flash, gritty high-ISO grain, and plastic-lens vignette."
         case .experimental:
-            "Half-frame diptychs, double exposures, light leaks, panoramic XPan, and fisheye optics."
+            "Half-frame, medium format, instant, soft-focus, and after-hours specialty optics."
         case .videoCinema:
-            "Motion formats inspired by VHS camcorders, Super 8, 16mm stocks, and vintage cinema."
+            "Widescreen cinema formats inspired by 16mm motion stocks and tungsten halation."
         }
     }
 
     public var plannedCameraNames: [String] {
         switch self {
+        case .digitalSimulation:
+            ["X100 Vintage", "X-Pro Range", "X-T Classic", "GFX Medium"]
         case .film:
-            ["35mm Color Film", "Soft Portra", "Golden Summer", "Classic Negative", "Black & White", "Expired Film"]
+            ["Milk & Cream", "Golden Summer", "Compact 35", "Classic SLR", "Medium 6x6", "Soft Portrait"]
         case .ccdDigital:
-            ["2000s Digicam", "CCD Flash", "Y2K Digital", "Vintage Compact", "Early Digital Camera"]
+            ["CCD Flash", "Digicam 2003"]
         case .disposable:
-            ["Party Camera", "Summer Vacation", "Night Flash", "Random Snapshot"]
+            ["Disposable 400", "Night Snapshot", "Retro Flash"]
         case .experimental:
-            ["Half Frame", "Double Exposure", "Light Leak", "Panoramic", "Fisheye"]
+            ["Vintage Compact", "Half-Frame 72", "Instant 600", "Soft Focus", "Night Film 800T"]
         case .videoCinema:
-            ["VHS Camcorder", "Super 8", "16mm Film", "Vintage Cinema"]
+            ["Cinema 16mm"]
         }
     }
 }
@@ -128,10 +219,15 @@ public enum DateStampStyle: String, Codable, CaseIterable, Hashable, Sendable, I
 public enum ViewfinderOverlayStyle: String, Codable, Hashable, Sendable {
     case minimal
     case rangefinderFramelines
+    case digitalEVF
+    case slrSplitPrism
+    case mediumFormatWaist
+    case instantFrame
     case ccdLCD
     case portraitGrid
     case disposableMark
     case halfFrameSplit
+    case nightMeter
     case super8Gate
 }
 

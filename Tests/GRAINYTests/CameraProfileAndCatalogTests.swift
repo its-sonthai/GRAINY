@@ -6,14 +6,19 @@ import XCTest
 final class CameraProfileAndCatalogTests: XCTestCase {
 
     func testInitialCollectionContainsExactlyFiveLaunchCameras() {
-        let repository = CameraCatalogRepository()
-        let profiles = repository.allProfiles()
+        let profiles = BuiltInCameraProfiles.initialCollection
 
         XCTAssertEqual(profiles.count, 5)
         XCTAssertEqual(
             profiles.map(\.displayName),
             ["MILK & CREAM", "GOLDEN SUMMER", "CCD FLASH", "SOFT PORTRAIT", "NIGHT SNAPSHOT"]
         )
+
+        let repository = CameraCatalogRepository()
+        XCTAssertEqual(repository.allProfiles().count, BuiltInCameraProfiles.fullCollection.count)
+        XCTAssertEqual(repository.allProfiles().count, 21)
+        XCTAssertEqual(repository.allFilmStocks().count, 19)
+        XCTAssertEqual(repository.builtInRecipePresets().count, 10)
     }
 
     func testAllLaunchProfilesPassMathematicalValidation() throws {

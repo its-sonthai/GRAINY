@@ -1,6 +1,7 @@
 import Foundation
 
-/// User-customizable film recipe built atop any base CameraProfile in Camera Lab.
+/// User-customizable film recipe built atop any base CameraProfile in Camera Lab / Recipe Studio.
+/// Supports both classic 11-parameter darkroom tuning and full Fujifilm-inspired recipe configurations.
 public struct CameraRecipe: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public var name: String
@@ -22,6 +23,10 @@ public struct CameraRecipe: Identifiable, Codable, Hashable, Sendable {
     public var vignette: Float       // 0.0 ... 1.0
     public var sharpness: Float      // -0.5 ... +1.2
 
+    // Optional Fujifilm-inspired detailed recipe configuration & notes
+    public var fujifilmSettings: FujifilmRecipeSettings?
+    public var authorNote: String?
+
     public init(
         id: UUID = UUID(),
         name: String,
@@ -39,7 +44,9 @@ public struct CameraRecipe: Identifiable, Codable, Hashable, Sendable {
         bloom: Float,
         halation: Float,
         vignette: Float,
-        sharpness: Float
+        sharpness: Float,
+        fujifilmSettings: FujifilmRecipeSettings? = nil,
+        authorNote: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -58,6 +65,38 @@ public struct CameraRecipe: Identifiable, Codable, Hashable, Sendable {
         self.halation = halation
         self.vignette = vignette
         self.sharpness = sharpness
+        self.fujifilmSettings = fujifilmSettings
+        self.authorNote = authorNote
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, baseCameraID, createdAt, updatedAt, isFavorite
+        case exposure, contrast, saturation, temperature, tint, fade
+        case grain, bloom, halation, vignette, sharpness
+        case fujifilmSettings, authorNote
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.name = try c.decode(String.self, forKey: .name)
+        self.baseCameraID = try c.decode(String.self, forKey: .baseCameraID)
+        self.createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        self.isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        self.exposure = try c.decode(Float.self, forKey: .exposure)
+        self.contrast = try c.decode(Float.self, forKey: .contrast)
+        self.saturation = try c.decode(Float.self, forKey: .saturation)
+        self.temperature = try c.decode(Float.self, forKey: .temperature)
+        self.tint = try c.decode(Float.self, forKey: .tint)
+        self.fade = try c.decode(Float.self, forKey: .fade)
+        self.grain = try c.decode(Float.self, forKey: .grain)
+        self.bloom = try c.decode(Float.self, forKey: .bloom)
+        self.halation = try c.decode(Float.self, forKey: .halation)
+        self.vignette = try c.decode(Float.self, forKey: .vignette)
+        self.sharpness = try c.decode(Float.self, forKey: .sharpness)
+        self.fujifilmSettings = try c.decodeIfPresent(FujifilmRecipeSettings.self, forKey: .fujifilmSettings)
+        self.authorNote = try c.decodeIfPresent(String.self, forKey: .authorNote)
     }
 
     /// Creates a starting editable recipe seeded directly from a camera profile's calibrated baseline.
@@ -69,6 +108,20 @@ public struct CameraRecipe: Identifiable, Codable, Hashable, Sendable {
             0
         case .silverHalideColor, .silverHalideMonochrome:
             profile.texture.filmGrainIntensity
+        }
+
+        let fujiSettings: FujifilmRecipeSettings? = if profile.experience.supportsFilmSimulations {
+            FujifilmRecipeSettings(
+                filmSimulation: profile.experience.defaultSimulation ?? .proviaStandard,
+                dynamicRange: .dr200,
+                grainStrength: grainValue < 0.05 ? .off : (grainValue > 0.42 ? .strong : .weak),
+                grainSize: profile.texture.filmGrainSizeNormalized > 0.0015 ? .large : .small,
+                whiteBalancePreset: .customKelvin,
+                customKelvin: profile.colorScience.whiteBalanceKelvin,
+                lightLeakIntensity: profile.optics.lightLeakIntensity
+            )
+        } else {
+            nil
         }
 
         return CameraRecipe(
@@ -84,7 +137,8 @@ public struct CameraRecipe: Identifiable, Codable, Hashable, Sendable {
             bloom: profile.optics.bloomIntensity,
             halation: profile.optics.halationIntensity,
             vignette: profile.optics.vignetteIntensity,
-            sharpness: profile.texture.sharpness
+            sharpness: profile.texture.sharpness,
+            fujifilmSettings: fujiSettings
         )
     }
 
@@ -107,7 +161,62 @@ public struct CameraRecipe: Identifiable, Codable, Hashable, Sendable {
             bloom: bloom,
             halation: halation,
             vignette: vignette,
-            sharpness: sharpness
+            sharpness: sharpness,
+            fujifilmSettings: fujifilmSettings,
+            authorNote: authorNote
         )
+    }
+
+    /// Encodes this recipe into a clean, shareable JSON string for export/import between users.
+    public func exportRecipeJSON() throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(self)
+        guard let str = String(data: data, encoding: .utf8) else {
+            throw GrainyError.storageOperationFailed(reason: "Failed to encode recipe as UTF-8 JSON.")
+        }
+        return str
+    }
+
+    /// Decodes a shared recipe JSON string and assigns a fresh local UUID so importing never overwrites existing recipes.
+    public static func importRecipeJSON(_ jsonString: String) throws -> CameraRecipe {
+        let cleaned = jsonString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = cleaned.data(using: .utf8) else {
+            throw GrainyError.storageOperationFailed(reason: "Invalid recipe text encoding.")
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(CameraRecipe.self, from: data)
+        return decoded.duplicated(newName: decoded.name)
+    }
+
+    /// Human-readable Fujifilm-style recipe summary card suitable for sharing via Messages, Notes, or AirDrop.
+    public func formattedRecipeCard() -> String {
+        var lines: [String] = ["GRAINY RECIPE — \(name.uppercased())"]
+        if let f = fujifilmSettings {
+            lines.append("Film Simulation: \(f.filmSimulation.displayName)")
+            lines.append("Dynamic Range: \(f.dynamicRange.displayLabel)")
+            lines.append("Highlight: \(formatSigned(f.highlightTone))  |  Shadow: \(formatSigned(f.shadowTone))")
+            lines.append("Color: \(formatSigned(f.color))  |  Sharpness: \(formatSigned(f.sharpnessStep))")
+            lines.append("Clarity: \(formatSigned(f.clarity))  |  High ISO NR: \(formatSigned(f.highISONoiseReduction))")
+            lines.append("Grain: \(f.grainStrength.displayLabel) / \(f.grainSize.displayLabel)")
+            lines.append("Color Chrome: \(f.colorChromeEffect.displayLabel)  |  FX Blue: \(f.colorChromeFXBlue.displayLabel)")
+            lines.append("White Balance: \(f.whiteBalancePreset.displayName) (\(Int(f.whiteBalancePreset.resolvedKelvin(customKelvin: f.customKelvin)))K)  \(f.formattedWBShift)")
+            lines.append("Exposure Comp: \(String(format: "%+.1f EV", exposure))")
+        } else {
+            lines.append("Exposure: \(String(format: "%+.1f EV", exposure))  |  Contrast: \(String(format: "%.2f×", contrast))")
+            lines.append("WB: \(Int(temperature))K  |  Tint: \(String(format: "%+.0f", tint))  |  Sat: \(String(format: "%.2f×", saturation))")
+            lines.append("Grain: \(Int(grain * 100))%  |  Halation: \(Int(halation * 100))%  |  Bloom: \(Int(bloom * 100))%")
+        }
+        if let note = authorNote, !note.isEmpty {
+            lines.append("Notes: \(note)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func formatSigned(_ value: Float) -> String {
+        if abs(value) < 0.05 { return "0" }
+        return String(format: "%+.1f", value)
     }
 }

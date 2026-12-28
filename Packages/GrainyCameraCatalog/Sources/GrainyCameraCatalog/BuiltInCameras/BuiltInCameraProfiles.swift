@@ -86,7 +86,14 @@ public enum BuiltInCameraProfiles {
             accentHex: "#D8CFC0",
             focalLengthHintMM: 35,
             isoLabel: "ISO 200",
-            filmStockCode: "MC-200"
+            filmStockCode: "MC-200",
+            bodyStyle: .pointAndShoot35,
+            shootingMode: .analogFilm,
+            collectionGroup: .analog,
+            supportsFilmRollSelection: true,
+            supportsFilmSimulations: false,
+            defaultApertureLabel: "f/2.8",
+            defaultShutterLabel: "1/250"
         )
     )
 
@@ -161,7 +168,14 @@ public enum BuiltInCameraProfiles {
             accentHex: "#C27A33",
             focalLengthHintMM: 35,
             isoLabel: "ISO 400",
-            filmStockCode: "GS-400"
+            filmStockCode: "GS-400",
+            bodyStyle: .classicSLR,
+            shootingMode: .analogFilm,
+            collectionGroup: .analog,
+            supportsFilmRollSelection: true,
+            supportsFilmSimulations: false,
+            defaultApertureLabel: "f/2.0",
+            defaultShutterLabel: "1/500"
         )
     )
 
@@ -236,7 +250,14 @@ public enum BuiltInCameraProfiles {
             accentHex: "#5B654E",
             focalLengthHintMM: 38,
             isoLabel: "CCD 100",
-            filmStockCode: "DIGI-04"
+            filmStockCode: "DIGI-04",
+            bodyStyle: .ccdCompact,
+            shootingMode: .special,
+            collectionGroup: .special,
+            supportsFilmRollSelection: false,
+            supportsFilmSimulations: false,
+            defaultApertureLabel: "f/2.8",
+            defaultShutterLabel: "1/60"
         )
     )
 
@@ -311,7 +332,14 @@ public enum BuiltInCameraProfiles {
             accentHex: "#9B7B62",
             focalLengthHintMM: 50,
             isoLabel: "ISO 160",
-            filmStockCode: "SP-160"
+            filmStockCode: "SP-160",
+            bodyStyle: .mediumFormat,
+            shootingMode: .analogFilm,
+            collectionGroup: .analog,
+            supportsFilmRollSelection: true,
+            supportsFilmSimulations: false,
+            defaultApertureLabel: "f/2.0",
+            defaultShutterLabel: "1/160"
         )
     )
 
@@ -386,7 +414,14 @@ public enum BuiltInCameraProfiles {
             accentHex: "#A63A2E",
             focalLengthHintMM: 28,
             isoLabel: "ISO 800",
-            filmStockCode: "NS-800"
+            filmStockCode: "NS-800",
+            bodyStyle: .disposablePlastic,
+            shootingMode: .special,
+            collectionGroup: .special,
+            supportsFilmRollSelection: false,
+            supportsFilmSimulations: false,
+            defaultApertureLabel: "f/9.5",
+            defaultShutterLabel: "1/100"
         )
     )
 

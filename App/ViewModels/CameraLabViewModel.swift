@@ -3,17 +3,23 @@ import GrainyCore
 import Observation
 
 public enum LabParameterGroup: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case tone = "TONE"
-    case color = "COLOR"
+    case tone = "SIM & TONE"
+    case color = "COLOR & WB"
+    case texture = "GRAIN & DETAIL"
     case optics = "OPTICS"
-    case texture = "TEXTURE"
 
     public var id: String { rawValue }
 }
 
-/// Manages Camera Lab's 11-parameter interactive recipe studio, coalesced GPU live previews,
-/// SwiftData recipe CRUD (save, rename, duplicate, favorite, delete), free-tier quota gating,
-/// and non-destructive full-resolution re-rendering of Gallery originals.
+/// Manages the Fujifilm-Inspired Recipe Studio & Camera Lab:
+/// - All 11 Fujifilm-inspired Film Simulations
+/// - Complete Fujifilm recipe controls (Dynamic Range, Highlight/Shadow Tone, Color, Sharpness,
+///   High ISO NR, Clarity, Grain Strength/Size, Color Chrome Effect, Color Chrome FX Blue,
+///   White Balance Preset + Custom Kelvin + Red/Blue Shift, Simulated Aperture, Light Leak)
+/// - Classic 11-parameter darkroom tuning for analog/special cameras
+/// - Coalesced GPU live previews, Before/After split compare, PhotosPicker sample import
+/// - SwiftData CRUD (save, rename, duplicate, favorite, delete) + JSON Import/Export & Share Card
+/// - Non-destructive full-resolution re-rendering of Gallery originals.
 @Observable
 @MainActor
 public final class CameraLabViewModel {
@@ -49,6 +55,9 @@ public final class CameraLabViewModel {
     public var saveRecipeNameInput: String = ""
     public var renamingRecipe: CameraRecipe? = nil
     public var renameInput: String = ""
+    public var isImportSheetPresented: Bool = false
+    public var importJSONInput: String = ""
+    public var exportedRecipeJSON: String? = nil
     public var statusMessage: String? = nil
 
     private var previewRenderTask: Task<Void, Never>? = nil
@@ -95,6 +104,25 @@ public final class CameraLabViewModel {
         targetPhoto?.originalRelativePath != nil && !isApplyingFullRes
     }
 
+    public var isFujifilmRecipeActive: Bool {
+        draftRecipe.fujifilmSettings != nil || selectedBaseCamera.experience.supportsFilmSimulations
+    }
+
+    public var activeFujifilmSettings: FujifilmRecipeSettings {
+        draftRecipe.fujifilmSettings ?? FujifilmRecipeSettings(
+            filmSimulation: selectedBaseCamera.experience.defaultSimulation ?? .proviaStandard,
+            dynamicRange: .dr200,
+            grainStrength: draftRecipe.grain < 0.05 ? .off : (draftRecipe.grain > 0.45 ? .strong : .weak),
+            grainSize: .small,
+            whiteBalancePreset: .customKelvin,
+            customKelvin: draftRecipe.temperature
+        )
+    }
+
+    public var shareableRecipeCardText: String {
+        draftRecipe.formattedRecipeCard()
+    }
+
     // MARK: - Lifecycle
 
     public func onAppear() async {
@@ -112,7 +140,7 @@ public final class CameraLabViewModel {
         previewRenderTask?.cancel()
     }
 
-    // MARK: - Base Camera, Sample Photo & Parameter Editing
+    // MARK: - Base Camera, Film Simulation & Parameter Editing
 
     public func selectBaseCamera(_ profile: CameraProfile) {
         guard subscriptionState.canAccess(profile.accessTier) else {
@@ -131,6 +159,39 @@ public final class CameraLabViewModel {
             baselineRecipe = CameraRecipe.baseline(from: base)
         }
         draftRecipe = recipe
+        schedulePreviewRender()
+    }
+
+    public func selectFilmSimulation(_ simulation: FilmSimulationType) {
+        guard subscriptionState.canAccessSimulation(simulation) else {
+            statusMessage = "\(simulation.displayName) is unlocked with GRAINY Pro."
+            return
+        }
+        updateFujifilmSetting { settings in
+            settings.filmSimulation = simulation
+        }
+    }
+
+    public func updateFujifilmSetting(_ mutation: (inout FujifilmRecipeSettings) -> Void) {
+        var current = activeFujifilmSettings
+        mutation(&current)
+        draftRecipe.fujifilmSettings = current
+        // Keep mirrored top-level temperature/grain aligned for summary cards & cloud sync
+        draftRecipe.temperature = current.whiteBalancePreset.resolvedKelvin(customKelvin: current.customKelvin)
+        draftRecipe.grain = current.grainStrength.intensityValue
+        draftRecipe.updatedAt = Date()
+        schedulePreviewRender()
+    }
+
+    public func toggleFujifilmRecipeMode(_ enabled: Bool) {
+        if enabled {
+            if draftRecipe.fujifilmSettings == nil {
+                draftRecipe.fujifilmSettings = activeFujifilmSettings
+            }
+        } else {
+            draftRecipe.fujifilmSettings = nil
+        }
+        draftRecipe.updatedAt = Date()
         schedulePreviewRender()
     }
 
@@ -156,7 +217,9 @@ public final class CameraLabViewModel {
             bloom: base.bloom,
             halation: base.halation,
             vignette: base.vignette,
-            sharpness: base.sharpness
+            sharpness: base.sharpness,
+            fujifilmSettings: base.fujifilmSettings,
+            authorNote: nil
         )
         schedulePreviewRender()
     }
@@ -177,6 +240,51 @@ public final class CameraLabViewModel {
         mutation(&draftRecipe)
         draftRecipe.updatedAt = Date()
         schedulePreviewRender()
+    }
+
+    // MARK: - Recipe Import / Export / Share
+
+    @discardableResult
+    public func prepareExportJSON() -> String? {
+        guard subscriptionState.canUseRecipeImportExport else {
+            statusMessage = "Recipe JSON Export & Import is included with GRAINY Pro."
+            return nil
+        }
+        do {
+            let json = try draftRecipe.exportRecipeJSON()
+            exportedRecipeJSON = json
+            statusMessage = "Recipe JSON ready to copy or share."
+            return json
+        } catch {
+            statusMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func importRecipeFromJSON(_ rawJSON: String) -> CameraRecipe? {
+        guard subscriptionState.canUseRecipeImportExport else {
+            statusMessage = "Recipe JSON Import is included with GRAINY Pro."
+            return nil
+        }
+        do {
+            let imported = try CameraRecipe.importRecipeJSON(rawJSON)
+            if let base = catalogService.profile(for: imported.baseCameraID) {
+                selectedBaseCamera = base
+                baselineRecipe = CameraRecipe.baseline(from: base)
+            }
+            draftRecipe = imported
+            try recipeStore?.upsert(imported)
+            reloadSavedRecipes()
+            importJSONInput = ""
+            isImportSheetPresented = false
+            schedulePreviewRender()
+            statusMessage = "Imported recipe \"\(imported.name)\"."
+            return imported
+        } catch {
+            statusMessage = "Invalid recipe JSON: \(error.localizedDescription)"
+            return nil
+        }
     }
 
     // MARK: - Recipe CRUD (Save, Rename, Duplicate, Favorite, Delete)
@@ -320,6 +428,7 @@ public final class CameraLabViewModel {
             let reRendered = try await simulationService.renderFinalPhoto(
                 from: originalPayload,
                 profile: selectedBaseCamera,
+                filmStock: nil,
                 recipe: draftRecipe,
                 aspectRatio: photo.aspectRatio,
                 dateStampOverride: nil

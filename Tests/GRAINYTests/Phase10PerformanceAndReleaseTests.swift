@@ -234,7 +234,7 @@ final class Phase10PerformanceAndReleaseTests: XCTestCase {
             experience: BuiltInCameraProfiles.nightSnapshot.experience
         )
 
-        let expandedCollection = BuiltInCameraProfiles.initialCollection + [experimentalProfile, cinemaProfile]
+        let expandedCollection = BuiltInCameraProfiles.fullCollection + [experimentalProfile, cinemaProfile]
         for profile in expandedCollection {
             try profile.validate()
         }
@@ -242,7 +242,7 @@ final class Phase10PerformanceAndReleaseTests: XCTestCase {
         // Verify JSON round-trip for data-driven remote/bundled camera expansion
         let encoded = try JSONEncoder().encode(expandedCollection)
         let decoded = try JSONDecoder().decode([CameraProfile].self, from: encoded)
-        XCTAssertEqual(decoded.count, 7)
+        XCTAssertEqual(decoded.count, BuiltInCameraProfiles.fullCollection.count + 2)
 
         let catalog = CameraCatalogRepository(profiles: decoded)
         for category in CameraCategory.allCases {

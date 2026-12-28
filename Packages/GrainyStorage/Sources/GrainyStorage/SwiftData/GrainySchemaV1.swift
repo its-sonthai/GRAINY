@@ -35,6 +35,9 @@ public final class CapturedPhotoEntity {
     public var isFavorite: Bool
     public var filmRollID: UUID?
     public var frameNumber: Int?
+    public var filmStockID: String?
+    public var filmStockName: String?
+    public var simulationName: String?
     public var focalLengthMM: Double?
     public var apertureFNumber: Double?
     public var iso: Int?
@@ -57,6 +60,9 @@ public final class CapturedPhotoEntity {
         self.isFavorite = domain.isFavorite
         self.filmRollID = domain.filmRollID
         self.frameNumber = domain.frameNumber
+        self.filmStockID = domain.filmStockID
+        self.filmStockName = domain.filmStockName
+        self.simulationName = domain.simulationName
         self.focalLengthMM = domain.exif.focalLengthMM
         self.apertureFNumber = domain.exif.apertureFNumber
         self.iso = domain.exif.iso
@@ -81,6 +87,9 @@ public final class CapturedPhotoEntity {
             isFavorite: isFavorite,
             filmRollID: filmRollID,
             frameNumber: frameNumber,
+            filmStockID: filmStockID,
+            filmStockName: filmStockName,
+            simulationName: simulationName,
             exif: PhotoEXIFSummary(
                 focalLengthMM: focalLengthMM,
                 apertureFNumber: apertureFNumber,
@@ -112,6 +121,8 @@ public final class CustomRecipeEntity {
     public var halation: Float
     public var vignette: Float
     public var sharpness: Float
+    public var fujifilmSettingsJSON: String?
+    public var authorNote: String?
 
     public init(from recipe: CameraRecipe) {
         self.id = recipe.id
@@ -131,6 +142,8 @@ public final class CustomRecipeEntity {
         self.halation = recipe.halation
         self.vignette = recipe.vignette
         self.sharpness = recipe.sharpness
+        self.fujifilmSettingsJSON = Self.encodeFuji(recipe.fujifilmSettings)
+        self.authorNote = recipe.authorNote
     }
 
     public func toDomain() -> CameraRecipe {
@@ -151,8 +164,21 @@ public final class CustomRecipeEntity {
             bloom: bloom,
             halation: halation,
             vignette: vignette,
-            sharpness: sharpness
+            sharpness: sharpness,
+            fujifilmSettings: Self.decodeFuji(fujifilmSettingsJSON),
+            authorNote: authorNote
         )
+    }
+
+    public static func encodeFuji(_ settings: FujifilmRecipeSettings?) -> String? {
+        guard let settings,
+              let data = try? JSONEncoder().encode(settings) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    public static func decodeFuji(_ json: String?) -> FujifilmRecipeSettings? {
+        guard let json, let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(FujifilmRecipeSettings.self, from: data)
     }
 }
 
@@ -163,6 +189,8 @@ public final class FilmRollEntity {
     public var cameraID: String
     public var cameraDisplayName: String
     public var recipeID: UUID?
+    public var filmStockID: String?
+    public var filmStockName: String?
     public var capacityRaw: Int
     public var capturedCount: Int
     public var isBlindMode: Bool
@@ -176,6 +204,8 @@ public final class FilmRollEntity {
         self.cameraID = roll.cameraID
         self.cameraDisplayName = roll.cameraDisplayName
         self.recipeID = roll.recipeID
+        self.filmStockID = roll.filmStockID
+        self.filmStockName = roll.filmStockName
         self.capacityRaw = roll.capacity.rawValue
         self.capturedCount = roll.capturedCount
         self.isBlindMode = roll.isBlindMode
@@ -191,6 +221,8 @@ public final class FilmRollEntity {
             cameraID: cameraID,
             cameraDisplayName: cameraDisplayName,
             recipeID: recipeID,
+            filmStockID: filmStockID,
+            filmStockName: filmStockName,
             capacity: FilmRollCapacity(rawValue: capacityRaw) ?? .twentyFour,
             capturedCount: capturedCount,
             isBlindMode: isBlindMode,

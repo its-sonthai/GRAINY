@@ -9,19 +9,22 @@ import GrainyMonetization
 import GrainyStorage
 import Observation
 
+/// Five photography-workflow primary tabs: Camera, Cameras, Film, Gallery, Profile.
 public enum RootTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
     case camera = 0
-    case gallery = 1
-    case explore = 2
-    case profile = 3
+    case cameras = 1
+    case film = 2
+    case gallery = 3
+    case profile = 4
 
     public var id: Int { rawValue }
 
     public var title: String {
         switch self {
         case .camera: "Camera"
+        case .cameras: "Cameras"
+        case .film: "Film"
         case .gallery: "Gallery"
-        case .explore: "Explore"
         case .profile: "Profile"
         }
     }
@@ -29,8 +32,9 @@ public enum RootTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
     public var symbolName: String {
         switch self {
         case .camera: "camera.aperture"
+        case .cameras: "camera.on.rectangle"
+        case .film: "film.stack"
         case .gallery: "photo.on.rectangle"
-        case .explore: "book.pages"
         case .profile: "person.crop.square"
         }
     }
@@ -59,12 +63,20 @@ public final class AppRouter {
         selectedTab = .camera
     }
 
+    public func openCameras() {
+        selectedTab = .cameras
+    }
+
+    public func openFilm() {
+        selectedTab = .film
+    }
+
     public func openGallery() {
         selectedTab = .gallery
     }
 
     public func openExplore() {
-        selectedTab = .explore
+        selectedTab = .film
     }
 
     public func openProfile() {
@@ -224,13 +236,45 @@ public final class AppContainer {
         }
     }
 
-    /// Deep-link helper allowing Explore or Profile to activate a camera profile and jump straight to the viewfinder.
+    /// Deep-link helper allowing Cameras, Film, or Profile to activate a camera profile and jump straight to the viewfinder.
     public func activateCameraInViewfinder(_ profile: CameraProfile) {
         cameraViewModel.selectCamera(profile)
         router.openCamera()
     }
 
-    /// Deep-link helper allowing Camera Lab or Profile to load a custom recipe live into the viewfinder.
+    /// Deep-link helper allowing Film Library to load a Film Stock into a compatible analog camera (optionally as a tracked roll).
+    public func activateFilmStockInViewfinder(_ stock: FilmStock, asRoll: Bool = false) {
+        if cameraViewModel.isFilmStockLocked(stock) {
+            router.presentPaywall(.lockedFilmStock(stockName: stock.name))
+            return
+        }
+        cameraViewModel.selectFilmStock(stock)
+        if asRoll {
+            filmRollViewModel.selectedCamera = cameraViewModel.activeCamera
+            filmRollViewModel.selectedFilmStock = stock
+            filmRollViewModel.selectedCapacity = filmRollViewModel.canSelectCapacity(stock.defaultExposures)
+                ? stock.defaultExposures
+                : .twelve
+            filmRollViewModel.newRollTitle = stock.name
+            filmRollViewModel.isBlindModeEnabled = false
+            if let roll = filmRollViewModel.createAndLoadRoll() {
+                cameraViewModel.loadFilmRoll(roll)
+            }
+        }
+        router.openCamera()
+    }
+
+    /// Deep-link helper allowing Film Library to activate a Fujifilm-inspired Film Simulation live in the viewfinder.
+    public func activateSimulationInViewfinder(_ simulation: FilmSimulationType) {
+        if cameraViewModel.isSimulationLocked(simulation) {
+            router.presentPaywall(.lockedSimulation(simulationName: simulation.displayName))
+            return
+        }
+        cameraViewModel.selectFilmSimulation(simulation)
+        router.openCamera()
+    }
+
+    /// Deep-link helper allowing Recipe Studio, Film Library, or Profile to load a custom recipe live into the viewfinder.
     public func activateCustomRecipeInViewfinder(_ recipe: CameraRecipe) {
         cameraViewModel.selectCustomRecipe(recipe)
         router.openCamera()

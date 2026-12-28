@@ -33,13 +33,33 @@ public struct UserAccountSummary: Codable, Hashable, Sendable {
     )
 }
 
-/// Supplies built-in and remote camera profiles & editorial stories.
+/// Supplies built-in and remote camera profiles, independent film stocks, recipes & editorial stories.
 public protocol CameraCatalogServicing: Sendable {
     func allProfiles() -> [CameraProfile]
     func profiles(in category: CameraCategory) -> [CameraProfile]
+    func profiles(inGroup group: CameraCollectionGroup) -> [CameraProfile]
     func profile(for id: String) -> CameraProfile?
     func defaultProfile() -> CameraProfile
     func featuredStories() -> [EditorialStory]
+    func allFilmStocks() -> [FilmStock]
+    func filmStocks(in category: FilmStockCategory) -> [FilmStock]
+    func filmStock(for id: String) -> FilmStock?
+    func builtInRecipePresets() -> [BuiltInRecipePreset]
+}
+
+public extension CameraCatalogServicing {
+    func profiles(inGroup group: CameraCollectionGroup) -> [CameraProfile] {
+        allProfiles().filter { $0.experience.collectionGroup == group }
+    }
+
+    func allFilmStocks() -> [FilmStock] { [] }
+    func filmStocks(in category: FilmStockCategory) -> [FilmStock] {
+        allFilmStocks().filter { $0.category == category }
+    }
+    func filmStock(for id: String) -> FilmStock? {
+        allFilmStocks().first { $0.id == id }
+    }
+    func builtInRecipePresets() -> [BuiltInRecipePreset] { [] }
 }
 
 /// Phase 2+ AVFoundation camera session boundary.
@@ -53,13 +73,27 @@ public protocol CameraCaptureServicing: Sendable {
     func setExposureBias(_ ev: Float) async throws
     func focusAndExpose(at normalizedPoint: NormalizedPoint) async throws
     func updateActiveProfile(_ profile: CameraProfile) async
+    func updateActiveFilmStock(_ filmStock: FilmStock?) async
     func updateActiveRecipe(_ recipe: CameraRecipe?) async
     func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload
+}
+
+public extension CameraCaptureServicing {
+    func updateActiveFilmStock(_ filmStock: FilmStock?) async {}
 }
 
 /// Phase 3+ Core Image & Metal GPU rendering engine boundary.
 public protocol ImageSimulationServicing: Sendable {
     var isEngineReady: Bool { get }
+    func renderFinalPhoto(
+        from original: CapturedPhotoPayload,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle?
+    ) async throws -> CapturedPhotoPayload
+
     func renderFinalPhoto(
         from original: CapturedPhotoPayload,
         profile: CameraProfile,
@@ -73,12 +107,30 @@ public extension ImageSimulationServicing {
     func renderFinalPhoto(
         from original: CapturedPhotoPayload,
         profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle?
+    ) async throws -> CapturedPhotoPayload {
+        try await renderFinalPhoto(
+            from: original,
+            profile: profile,
+            recipe: recipe,
+            aspectRatio: aspectRatio,
+            dateStampOverride: dateStampOverride
+        )
+    }
+
+    func renderFinalPhoto(
+        from original: CapturedPhotoPayload,
+        profile: CameraProfile,
         recipe: CameraRecipe?,
         aspectRatio: AspectRatioPreset
     ) async throws -> CapturedPhotoPayload {
         try await renderFinalPhoto(
             from: original,
             profile: profile,
+            filmStock: nil,
             recipe: recipe,
             aspectRatio: aspectRatio,
             dateStampOverride: nil
@@ -300,10 +352,13 @@ public enum CalibrationSceneKind: String, CaseIterable, Identifiable, Hashable, 
     }
 }
 
-/// Renders GPU-simulated lookbook previews for camera selection cards and calibration comparisons.
+/// Renders GPU-simulated lookbook previews for camera selection cards, film stocks, simulations, and calibration comparisons.
 public protocol CameraPreviewRendering: Sendable {
     func renderOriginalPreview(scene: CalibrationSceneKind) async -> Data?
     func renderSimulatedPreview(profile: CameraProfile, scene: CalibrationSceneKind) async -> Data?
+    func renderFilmStockPreview(stock: FilmStock, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data?
+    func renderSimulationPreview(simulation: FilmSimulationType, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data?
+    func renderRecipePreview(recipe: CameraRecipe, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data?
     func renderLabOriginal(sourceImageData: Data?, fallbackScene: CalibrationSceneKind) async -> Data?
     func renderLabPreview(
         sourceImageData: Data?,
@@ -311,6 +366,20 @@ public protocol CameraPreviewRendering: Sendable {
         profile: CameraProfile,
         recipe: CameraRecipe
     ) async -> Data?
+}
+
+public extension CameraPreviewRendering {
+    func renderFilmStockPreview(stock: FilmStock, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data? {
+        nil
+    }
+
+    func renderSimulationPreview(simulation: FilmSimulationType, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data? {
+        nil
+    }
+
+    func renderRecipePreview(recipe: CameraRecipe, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data? {
+        nil
+    }
 }
 
 /// SwiftData persistence boundary for Camera Lab custom recipes.

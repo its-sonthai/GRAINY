@@ -129,6 +129,141 @@ public final class CameraPreviewRenderer: Sendable {
         cacheLock.withLock { $0.removeAll() }
     }
 
+    /// Renders a cached GPU-simulated sample photograph for an independent Film Stock.
+    public func renderFilmStockPreviewData(
+        stock: FilmStock,
+        baseProfile: CameraProfile,
+        preset: CalibrationScenePreset = .goldenHour,
+        width: Int = 360,
+        height: Int = 270
+    ) async -> Data? {
+        let key = "stock-\(stock.id)-\(preset.rawValue)-\(width)x\(height)"
+        if let cached = cacheLock.withLock({ $0[key] }) {
+            return cached
+        }
+
+        let engineRef = engine
+        let rendered: Data? = await Task.detached(priority: .userInitiated) {
+            autoreleasepool {
+                guard let source = CalibrationSceneGenerator.makeCIImage(
+                    preset: preset,
+                    width: width,
+                    height: height
+                ) else {
+                    return nil
+                }
+                let simulated = engineRef.renderImage(
+                    source,
+                    profile: baseProfile,
+                    filmStock: stock,
+                    recipe: nil,
+                    flashFired: false,
+                    mode: .fullResolution,
+                    seed: 42.0
+                )
+                return Self.encodePreviewJPEG(simulated, using: engineRef.ciContext)
+            }
+        }.value
+
+        if let rendered {
+            cacheLock.withLock { $0[key] = rendered }
+        }
+        return rendered
+    }
+
+    /// Renders a cached GPU-simulated sample photograph for any Fujifilm-inspired Film Simulation.
+    public func renderSimulationPreviewData(
+        simulation: FilmSimulationType,
+        baseProfile: CameraProfile,
+        preset: CalibrationScenePreset = .goldenHour,
+        width: Int = 360,
+        height: Int = 270
+    ) async -> Data? {
+        let key = "sim-\(simulation.rawValue)-\(preset.rawValue)-\(width)x\(height)"
+        if let cached = cacheLock.withLock({ $0[key] }) {
+            return cached
+        }
+
+        var recipe = CameraRecipe.baseline(from: baseProfile, name: simulation.displayName)
+        recipe.fujifilmSettings = FujifilmRecipeSettings(
+            filmSimulation: simulation,
+            dynamicRange: .dr200,
+            grainStrength: .weak,
+            grainSize: .small
+        )
+
+        let engineRef = engine
+        let recipeCopy = recipe
+        let rendered: Data? = await Task.detached(priority: .userInitiated) {
+            autoreleasepool {
+                guard let source = CalibrationSceneGenerator.makeCIImage(
+                    preset: preset,
+                    width: width,
+                    height: height
+                ) else {
+                    return nil
+                }
+                let simulated = engineRef.renderImage(
+                    source,
+                    profile: baseProfile,
+                    filmStock: nil,
+                    recipe: recipeCopy,
+                    flashFired: false,
+                    mode: .fullResolution,
+                    seed: 42.0
+                )
+                return Self.encodePreviewJPEG(simulated, using: engineRef.ciContext)
+            }
+        }.value
+
+        if let rendered {
+            cacheLock.withLock { $0[key] = rendered }
+        }
+        return rendered
+    }
+
+    /// Renders a cached GPU-simulated sample photograph for a Built-In or Custom Recipe Card.
+    public func renderRecipeCardPreviewData(
+        recipe: CameraRecipe,
+        baseProfile: CameraProfile,
+        preset: CalibrationScenePreset = .goldenHour,
+        width: Int = 360,
+        height: Int = 270
+    ) async -> Data? {
+        let key = "recipe-\(recipe.id.uuidString)-\(recipe.updatedAt.timeIntervalSince1970)-\(preset.rawValue)-\(width)x\(height)"
+        if let cached = cacheLock.withLock({ $0[key] }) {
+            return cached
+        }
+
+        let engineRef = engine
+        let rendered: Data? = await Task.detached(priority: .userInitiated) {
+            autoreleasepool {
+                guard let source = CalibrationSceneGenerator.makeCIImage(
+                    preset: preset,
+                    width: width,
+                    height: height
+                ) else {
+                    return nil
+                }
+                let simulated = engineRef.renderImage(
+                    source,
+                    profile: baseProfile,
+                    filmStock: nil,
+                    recipe: recipe,
+                    flashFired: false,
+                    mode: .fullResolution,
+                    seed: 42.0
+                )
+                return Self.encodePreviewJPEG(simulated, using: engineRef.ciContext)
+            }
+        }.value
+
+        if let rendered {
+            cacheLock.withLock { $0[key] = rendered }
+        }
+        return rendered
+    }
+
     /// Renders an orientation-normalized 720px proxy JPEG of an imported/Gallery original (or calibration scene)
     /// for instant Before/After comparison inside Camera Lab.
     public func renderLabOriginalData(

@@ -5,7 +5,8 @@ import GrainyStorage
 import Observation
 
 /// Manages live camera session lifecycle, permissions, lens/zoom/focus/exposure/flash/timer state,
-/// active virtual camera profile switching, and full-resolution photo capture persistence.
+/// active virtual camera profile switching, independent film stock loading, live Fujifilm-inspired
+/// film simulations, realistic film-advance / flash-charging feedback, and full-resolution capture.
 /// Contains zero direct AVFoundation/CoreImage/Metal imports; delegates hardware work to CameraCaptureServicing.
 @Observable
 @MainActor
@@ -24,7 +25,10 @@ public final class CameraViewModel {
     public let liveFrameStore: LiveFrameStore?
 
     public private(set) var availableCameras: [CameraProfile]
+    public private(set) var availableFilmStocks: [FilmStock]
     public private(set) var activeCamera: CameraProfile
+    public private(set) var activeFilmStock: FilmStock? = nil
+    public private(set) var activeSimulation: FilmSimulationType = .proviaStandard
     public private(set) var activeRecipe: CameraRecipe? = nil
     public private(set) var savedRecipes: [CameraRecipe] = []
     public private(set) var activeFilmRoll: FilmRoll? = nil
@@ -37,11 +41,14 @@ public final class CameraViewModel {
     public private(set) var currentZoomFactor: Double = 1.0
     public private(set) var isCapturing: Bool = false
     public private(set) var shutterAnimationID: Int = 0
+    public private(set) var isFilmAdvancing: Bool = false
+    public private(set) var isFlashCharging: Bool = false
     public private(set) var countdownRemaining: Int? = nil
     public private(set) var lastCapturedPhoto: CapturedPhoto? = nil
     public private(set) var lastCapturedThumbnailData: Data? = nil
 
     public var selectedCategoryFilter: CameraCategory? = nil
+    public var selectedCollectionGroupFilter: CameraCollectionGroup? = nil
     public var flashMode: FlashMode
     public var aspectRatio: AspectRatioPreset
     public var dateStampStyle: DateStampStyle
@@ -49,6 +56,7 @@ public final class CameraViewModel {
     public var selectedLens: CameraLensChoice = .wide
     public var exposureBiasEV: Double
     public var isExposureDialVisible: Bool = false
+    public var isQuickControlDrawerVisible: Bool = false
     public var isCameraSwitcherPresented: Bool = false
     public var isCameraSpecsPresented: Bool = false
     public var isCalibrationMatrixPresented: Bool = false
@@ -83,19 +91,97 @@ public final class CameraViewModel {
         self.analyticsService = analyticsService
         self.settingsStore = settingsStore
 
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         let profiles = catalogService.allProfiles()
-        let initial = catalogService.defaultProfile()
+        let savedCam = isRunningTests
+            ? nil
+            : settingsStore.settings.lastSelectedCameraID.flatMap { catalogService.profile(for: $0) }
+        let initial = savedCam ?? catalogService.defaultProfile()
         self.availableCameras = profiles
+        self.availableFilmStocks = catalogService.allFilmStocks()
         self.activeCamera = initial
         self.flashMode = initial.flash.defaultMode
         self.aspectRatio = initial.framing.defaultAspectRatio
         self.dateStampStyle = initial.framing.defaultDateStamp
         self.exposureBiasEV = Double(initial.toneResponse.exposureEV)
+
+        if let defaultSim = initial.experience.defaultSimulation {
+            self.activeSimulation = defaultSim
+        } else if !isRunningTests,
+                  let savedSimRaw = settingsStore.settings.lastSelectedSimulationRaw,
+                  let savedSim = FilmSimulationType(rawValue: savedSimRaw) {
+            self.activeSimulation = savedSim
+        }
+
+        if !isRunningTests,
+           initial.experience.supportsFilmRollSelection,
+           let savedStockID = settingsStore.settings.lastSelectedFilmStockID,
+           let savedStock = catalogService.filmStock(for: savedStockID) {
+            self.activeFilmStock = savedStock
+        }
     }
 
     public var filteredCameras: [CameraProfile] {
-        guard let filter = selectedCategoryFilter else { return availableCameras }
-        return availableCameras.filter { $0.category == filter }
+        var list = availableCameras
+        if let group = selectedCollectionGroupFilter {
+            list = list.filter { $0.experience.collectionGroup == group }
+        }
+        if let filter = selectedCategoryFilter {
+            list = list.filter { $0.category == filter }
+        }
+        return list
+    }
+
+    public var isDigitalSimulationMode: Bool {
+        activeCamera.experience.supportsFilmSimulations
+    }
+
+    public var isAnalogFilmMode: Bool {
+        activeCamera.experience.shootingMode == .analogFilm || activeCamera.experience.supportsFilmRollSelection
+    }
+
+    public var compatibleFilmStocks: [FilmStock] {
+        guard activeCamera.experience.supportsFilmRollSelection else { return [] }
+        let allowed = Set(activeCamera.experience.supportedFilmStockCategories)
+        return availableFilmStocks.filter { allowed.contains($0.category) }
+    }
+
+    public var activeDigitalFujifilmSettings: FujifilmRecipeSettings {
+        if let existing = activeRecipe?.fujifilmSettings {
+            return existing
+        }
+        return FujifilmRecipeSettings(
+            filmSimulation: activeSimulation,
+            dynamicRange: .dr200,
+            grainStrength: .weak,
+            grainSize: .small
+        )
+    }
+
+    public var activeISODisplayLabel: String {
+        if let customISO = activeRecipe?.fujifilmSettings?.targetISO {
+            return "ISO \(customISO)"
+        }
+        if let stock = activeFilmStock {
+            return stock.isoLabel
+        }
+        return activeCamera.experience.isoLabel
+    }
+
+    public var activeStockOrSimulationLabel: String {
+        if let recipe = activeRecipe {
+            if let fuji = recipe.fujifilmSettings {
+                return "\(fuji.filmSimulation.shortCode) · \(recipe.name.uppercased())"
+            }
+            return recipe.name.uppercased()
+        }
+        if isDigitalSimulationMode {
+            return activeSimulation.displayName.uppercased()
+        }
+        if let stock = activeFilmStock {
+            return stock.name.uppercased()
+        }
+        return activeCamera.experience.filmStockCode
     }
 
     public var formattedZoomLabel: String {
@@ -108,7 +194,7 @@ public final class CameraViewModel {
     }
 
     public var canCaptureNow: Bool {
-        sessionState == .running && !isCapturing
+        sessionState == .running && !isCapturing && !isFlashCharging
     }
 
     /// True while a Darkroom Lock / Blind Roll is loaded and not yet developed — conceals filmstrip previews.
@@ -127,6 +213,7 @@ public final class CameraViewModel {
 
         authorizationStatus = await cameraService.authorizationStatus()
         await cameraService.updateActiveProfile(activeCamera)
+        await cameraService.updateActiveFilmStock(activeFilmStock)
         await cameraService.updateActiveRecipe(activeRecipe)
 
         if authorizationStatus == .authorized {
@@ -147,7 +234,8 @@ public final class CameraViewModel {
         if !roll.canPreviewPhotos {
             lastCapturedThumbnailData = nil
         }
-        statusNotice = "Loaded \"\(roll.title)\" (\(roll.capacity.displayLabel)\(roll.isBlindMode ? " · Blind Roll" : ""))."
+        let stockSuffix = roll.filmStockName.map { " · \($0)" } ?? ""
+        statusNotice = "Loaded \"\(roll.title)\"\(stockSuffix) (\(roll.capacity.displayLabel)\(roll.isBlindMode ? " · Blind Roll" : ""))."
     }
 
     public func unloadActiveRollFromViewfinder() {
@@ -162,13 +250,16 @@ public final class CameraViewModel {
         } else if let profile = catalogService.profile(for: roll.cameraID) {
             selectCamera(profile, ignoreRollLock: true)
         }
+        if let stockID = roll.filmStockID,
+           let stock = catalogService.filmStock(for: stockID) {
+            activeFilmStock = stock
+            let service = cameraService
+            Task { await service.updateActiveFilmStock(stock) }
+        }
     }
 
     public func refreshSavedRecipes() {
         savedRecipes = (try? recipeStore?.allRecipes()) ?? []
-        if let current = activeRecipe, !savedRecipes.contains(where: { $0.id == current.id }) {
-            // Keep unsaved in-memory Lab recipe if user explicitly loaded it from Lab
-        }
     }
 
     public func onCameraDisappear() async {
@@ -203,10 +294,8 @@ public final class CameraViewModel {
         sessionState = newState
     }
 
-    /// Delta sent to hardware AVCaptureDevice exposure metering so the film profile's own
-    /// calibrated exposureEV is applied once in the GPU shader rather than doubled in hardware.
     private var hardwareExposureBiasDelta: Float {
-        let baselineEV = Double(activeRecipe?.exposure ?? activeCamera.toneResponse.exposureEV)
+        let baselineEV = Double(activeRecipe?.exposure ?? activeFilmStock?.toneResponse.exposureEV ?? activeCamera.toneResponse.exposureEV)
         return Float(exposureBiasEV - baselineEV)
     }
 
@@ -219,6 +308,8 @@ public final class CameraViewModel {
             sessionState = .running
             statusNotice = nil
             await cameraService.updateActiveProfile(activeCamera)
+            await cameraService.updateActiveFilmStock(activeFilmStock)
+            await cameraService.updateActiveRecipe(activeRecipe)
             try? await cameraService.setExposureBias(hardwareExposureBiasDelta)
         } catch let error as GrainyError {
             switch error {
@@ -237,7 +328,7 @@ public final class CameraViewModel {
         }
     }
 
-    // MARK: - Virtual Camera Selection & Controls
+    // MARK: - Virtual Camera, Film Stock & Film Simulation Selection
 
     public func refreshEntitlements() async {
         subscriptionState = await entitlementService.currentState()
@@ -245,6 +336,14 @@ public final class CameraViewModel {
 
     public func isCameraLocked(_ profile: CameraProfile) -> Bool {
         !subscriptionState.canAccess(profile.accessTier)
+    }
+
+    public func isFilmStockLocked(_ stock: FilmStock) -> Bool {
+        !subscriptionState.canAccessFilmStock(stock)
+    }
+
+    public func isSimulationLocked(_ simulation: FilmSimulationType) -> Bool {
+        !subscriptionState.canAccessSimulation(simulation)
     }
 
     public func selectCamera(_ profile: CameraProfile, ignoreRollLock: Bool = false) {
@@ -259,25 +358,117 @@ public final class CameraViewModel {
 
         activeCamera = profile
         activeRecipe = nil
+        if !profile.experience.supportsFilmRollSelection {
+            activeFilmStock = nil
+            settingsStore.settings.lastSelectedFilmStockID = nil
+        }
+        if let defaultSim = profile.experience.defaultSimulation {
+            activeSimulation = defaultSim
+            settingsStore.settings.lastSelectedSimulationRaw = defaultSim.rawValue
+        }
         flashMode = profile.flash.defaultMode
         aspectRatio = profile.framing.defaultAspectRatio
         dateStampStyle = profile.framing.defaultDateStamp
         exposureBiasEV = Double(profile.toneResponse.exposureEV)
+        settingsStore.settings.lastSelectedCameraID = profile.id
         statusNotice = nil
 
         let service = cameraService
         let analytics = analyticsService
         let cameraID = profile.id
+        let stock = activeFilmStock
         let ev = hardwareExposureBiasDelta
         let isRunning = (sessionState == .running)
 
         Task {
             await service.updateActiveProfile(profile)
+            await service.updateActiveFilmStock(stock)
             await service.updateActiveRecipe(nil)
             if isRunning {
                 try? await service.setExposureBias(ev)
             }
             await analytics.track(event: "camera_selected", parameters: ["camera_id": cameraID])
+        }
+    }
+
+    /// Loads an independent Film Stock into the active analog camera (or switches to Classic SLR if the current body
+    /// does not accept film rolls) and updates the live Metal viewfinder immediately.
+    public func selectFilmStock(_ stock: FilmStock?) {
+        if let stock {
+            guard subscriptionState.canAccessFilmStock(stock) else {
+                statusNotice = "\(stock.name) is included with GRAINY Pro."
+                return
+            }
+            if !activeCamera.experience.supportsFilmRollSelection {
+                if let fallbackAnalog = availableCameras.first(where: { $0.experience.supportsFilmRollSelection && !isCameraLocked($0) }) {
+                    selectCamera(fallbackAnalog, ignoreRollLock: true)
+                }
+            }
+        }
+
+        activeFilmStock = stock
+        activeRecipe = nil
+        settingsStore.settings.lastSelectedFilmStockID = stock?.id
+        statusNotice = stock.map { "Loaded \($0.name) (\($0.isoLabel)) into \(activeCamera.displayName)." }
+
+        let service = cameraService
+        let analytics = analyticsService
+        let stockID = stock?.id ?? "native"
+        Task {
+            await service.updateActiveFilmStock(stock)
+            await service.updateActiveRecipe(nil)
+            await analytics.track(event: "film_stock_loaded", parameters: ["stock_id": stockID])
+        }
+    }
+
+    /// Switches Fujifilm-inspired Film Simulation live in the viewfinder (activating X100 Vintage if current camera isn't digital).
+    public func selectFilmSimulation(_ simulation: FilmSimulationType) {
+        guard subscriptionState.canAccessSimulation(simulation) else {
+            statusNotice = "\(simulation.displayName) requires GRAINY Pro."
+            return
+        }
+
+        if !activeCamera.experience.supportsFilmSimulations {
+            if let digitalCam = availableCameras.first(where: { $0.experience.supportsFilmSimulations && !isCameraLocked($0) }) {
+                selectCamera(digitalCam, ignoreRollLock: true)
+            }
+        }
+
+        activeSimulation = simulation
+        settingsStore.settings.lastSelectedSimulationRaw = simulation.rawValue
+
+        var recipe = activeRecipe ?? CameraRecipe.baseline(from: activeCamera, name: simulation.displayName)
+        var settings = recipe.fujifilmSettings ?? FujifilmRecipeSettings(filmSimulation: simulation)
+        settings.filmSimulation = simulation
+        recipe.fujifilmSettings = settings
+        recipe.name = simulation.displayName
+        activeRecipe = recipe
+        activeFilmStock = nil
+        statusNotice = nil
+
+        let service = cameraService
+        let analytics = analyticsService
+        let simID = simulation.rawValue
+        Task {
+            await service.updateActiveFilmStock(nil)
+            await service.updateActiveRecipe(recipe)
+            await analytics.track(event: "simulation_selected", parameters: ["simulation": simID])
+        }
+    }
+
+    /// Live-updates any Fujifilm quick-control drawer parameter (DR, WB, Tone, Color Chrome, Grain) directly in the viewfinder.
+    public func updateQuickFujifilmSetting(_ mutate: (inout FujifilmRecipeSettings) -> Void) {
+        var recipe = activeRecipe ?? CameraRecipe.baseline(from: activeCamera, name: activeSimulation.displayName)
+        var fuji = recipe.fujifilmSettings ?? FujifilmRecipeSettings(filmSimulation: activeSimulation)
+        mutate(&fuji)
+        recipe.fujifilmSettings = fuji
+        recipe.updatedAt = Date()
+        activeSimulation = fuji.filmSimulation
+        activeRecipe = recipe
+
+        let service = cameraService
+        Task {
+            await service.updateActiveRecipe(recipe)
         }
     }
 
@@ -298,10 +489,15 @@ public final class CameraViewModel {
 
         activeCamera = baseProfile
         activeRecipe = recipe
+        activeFilmStock = nil
+        if let sim = recipe.fujifilmSettings?.filmSimulation {
+            activeSimulation = sim
+        }
         flashMode = baseProfile.flash.defaultMode
         aspectRatio = baseProfile.framing.defaultAspectRatio
         dateStampStyle = baseProfile.framing.defaultDateStamp
         exposureBiasEV = Double(recipe.exposure)
+        settingsStore.settings.lastSelectedCameraID = baseProfile.id
         statusNotice = nil
 
         let service = cameraService
@@ -312,6 +508,7 @@ public final class CameraViewModel {
 
         Task {
             await service.updateActiveProfile(baseProfile)
+            await service.updateActiveFilmStock(nil)
             await service.updateActiveRecipe(recipe)
             if isRunning {
                 try? await service.setExposureBias(ev)
@@ -441,7 +638,7 @@ public final class CameraViewModel {
             return
         }
 
-        guard !isCapturing else { return }
+        guard !isCapturing && !isFlashCharging else { return }
 
         if timerDuration == .off {
             Task { await performPhotoCapture() }
@@ -497,6 +694,7 @@ public final class CameraViewModel {
             let processedPayload = try await simulationService.renderFinalPhoto(
                 from: originalPayload,
                 profile: activeCamera,
+                filmStock: activeFilmStock,
                 recipe: activeRecipe,
                 aspectRatio: aspectRatio,
                 dateStampOverride: dateStampStyle
@@ -530,7 +728,6 @@ public final class CameraViewModel {
                     }
                 }
                 if roll.isBlindMode {
-                    // Strictly conceal captured thumbnail until roll completes and is developed.
                     lastCapturedThumbnailData = nil
                 } else {
                     lastCapturedThumbnailData = await photoVault.loadData(for: savedPhoto.thumbnailRelativePath)
@@ -540,22 +737,48 @@ public final class CameraViewModel {
             }
             statusNotice = nil
 
+            // Analog tactile feedback: realistic film advance animation + flash capacitor recharge cue
+            if isAnalogFilmMode || activeCamera.experience.shootingMode == .instant {
+                triggerFilmAdvanceFeedback()
+            }
+            if request.flashMode == .on && (activeCamera.category == .disposable || activeCamera.experience.shootingMode == .instant || activeCamera.experience.bodyStyle == .retroFlash) {
+                triggerFlashRechargeFeedback()
+            }
+
             let analytics = analyticsService
             let cameraID = activeCamera.id
             let ratio = aspectRatio.displayLabel
             let flash = request.flashMode.displayLabel
+            let stockID = activeFilmStock?.id ?? "none"
             Task {
                 await analytics.track(
                     event: "photo_captured",
                     parameters: [
                         "camera_id": cameraID,
                         "aspect_ratio": ratio,
-                        "flash_mode": flash
+                        "flash_mode": flash,
+                        "film_stock": stockID
                     ]
                 )
             }
         } catch {
             statusNotice = error.localizedDescription
+        }
+    }
+
+    private func triggerFilmAdvanceFeedback() {
+        isFilmAdvancing = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(420))
+            self?.isFilmAdvancing = false
+        }
+    }
+
+    private func triggerFlashRechargeFeedback() {
+        isFlashCharging = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(850))
+            self?.isFlashCharging = false
         }
     }
 

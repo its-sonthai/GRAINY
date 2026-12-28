@@ -52,6 +52,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
     public func simulateLiveFrame(
         _ input: CIImage,
         profile: CameraProfile,
+        filmStock: FilmStock? = nil,
         recipe: CameraRecipe? = nil
     ) -> CIImage {
         let nextSeed = liveSeedLock.withLock { counter -> Float in
@@ -61,6 +62,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         return renderImage(
             input,
             profile: profile,
+            filmStock: filmStock,
             recipe: recipe,
             flashFired: false,
             mode: .livePreview,
@@ -72,6 +74,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
     public func renderImage(
         _ input: CIImage,
         profile: CameraProfile,
+        filmStock: FilmStock? = nil,
         recipe: CameraRecipe? = nil,
         flashFired: Bool = false,
         mode: RenderQualityMode = .fullResolution,
@@ -83,6 +86,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
 
         let params = ResolvedSimulationParameters.resolve(
             profile: profile,
+            filmStock: filmStock,
             recipe: recipe,
             flashFired: flashFired
         )
@@ -110,6 +114,24 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         aspectRatio: AspectRatioPreset,
         dateStampOverride: DateStampStyle? = nil
     ) async throws -> CapturedPhotoPayload {
+        try await renderFinalPhoto(
+            from: original,
+            profile: profile,
+            filmStock: nil,
+            recipe: recipe,
+            aspectRatio: aspectRatio,
+            dateStampOverride: dateStampOverride
+        )
+    }
+
+    public func renderFinalPhoto(
+        from original: CapturedPhotoPayload,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle? = nil
+    ) async throws -> CapturedPhotoPayload {
         try await fullResGate.run { [self] in
             let signpostID = self.signposter.makeSignpostID()
             let intervalState = self.signposter.beginInterval("FullResPhotoSimulation", id: signpostID)
@@ -129,6 +151,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                 let simulated = self.renderImage(
                     decodedImage,
                     profile: profile,
+                    filmStock: filmStock,
                     recipe: recipe,
                     flashFired: original.exif.flashFired,
                     mode: .fullResolution,
@@ -193,12 +216,13 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             mode: mode
         )
 
-        // Stage 3: Lateral Chromatic Aberration, Peripheral Lens Softness, Direct Flash Falloff & Vignette
+        // Stage 3: Lateral Chromatic Aberration, Peripheral Lens Softness, Direct Flash Falloff, Light Leaks & Vignette
         let caShiftPx = params.chromaticAberrationRatio * shortEdge
         let needsOptics = caShiftPx > 0.05
             || params.edgeSoftness > 0.01
             || params.vignetteIntensity > 0.005
             || params.flashFalloffStrength > 0.01
+            || params.lightLeakIntensity > 0.005
 
         if needsOptics {
             let opticsArgs = LensOpticsArgs(
@@ -208,7 +232,10 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                 vignetteIntensity: params.vignetteIntensity,
                 vignetteFalloff: params.vignetteFalloff,
                 flashFalloffStrength: params.flashFalloffStrength,
-                flashSpecularBoost: params.flashSpecularBoost
+                flashSpecularBoost: params.flashSpecularBoost,
+                lightLeakIntensity: params.lightLeakIntensity,
+                lightLeakTint: params.lightLeakTint,
+                lightLeakSeed: seed
             )
             current = try LensOpticsProcessorKernel.apply(
                 withExtent: extent,
@@ -217,10 +244,12 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             )
         }
 
-        // Stage 4: Micro-Contrast Sharpening (CCD crispness) or Delicate Vintage Softening
+        // Stage 4: Micro-Contrast Sharpening, Local Clarity & High ISO Noise Reduction
         current = SharpnessStage.apply(
             to: current,
             sharpness: params.sharpness,
+            clarity: params.clarity,
+            highISONoiseReduction: params.highISONoiseReduction,
             mode: mode
         )
 

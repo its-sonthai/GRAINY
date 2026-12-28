@@ -2,14 +2,20 @@ import GrainyCore
 import GrainyUI
 import SwiftUI
 
-/// Four-tab primary navigation container switching cleanly between Darkroom chrome (Camera)
-/// and Warm Archival Paper chrome (Gallery, Explore, Profile).
+/// Five-tab photography-workflow primary navigation container built around a cohesive
+/// darkroom aesthetic (Warm Black, Charcoal, Cream, Muted Silver & Tungsten Amber):
+/// 1. Camera (Primary shooting viewfinder)
+/// 2. Cameras (Digital, Analog & Special Camera Collection + Detail pages)
+/// 3. Film (19 Film Stocks, 11 Fujifilm-inspired Simulations, & Recipe Gallery)
+/// 4. Gallery (Captured Photos, Film Rolls, Contact Sheets & Export)
+/// 5. Profile (Membership, Saved Recipes, Owned Bag & Settings)
 struct RootTabView: View {
     let container: AppContainer
 
-    var body: some View {
-        let isDarkroom = container.router.selectedTab == .camera
+    @State private var studioSheetRecipe: CameraRecipe? = nil
+    @State private var isStudioSheetPresented: Bool = false
 
+    var body: some View {
         VStack(spacing: 0) {
             ZStack {
                 switch container.router.selectedTab {
@@ -25,6 +31,7 @@ struct RootTabView: View {
                             container.galleryViewModel.selectedFilter = .filmRolls
                             container.router.openGallery()
                         },
+                        onOpenFilmLibrary: { container.router.openFilm() },
                         makeLabViewModel: {
                             container.makeCameraLabViewModel(
                                 baseCamera: container.cameraViewModel.activeCamera,
@@ -35,6 +42,62 @@ struct RootTabView: View {
                             container.router.presentPaywall(context)
                         }
                     )
+
+                case .cameras:
+                    CameraCollectionScreen(
+                        cameras: container.catalogService.allProfiles(),
+                        filmStocks: container.catalogService.allFilmStocks(),
+                        activeCameraID: container.cameraViewModel.activeCamera.id,
+                        subscriptionState: container.cameraViewModel.subscriptionState,
+                        calibrationViewModel: container.calibrationViewModel,
+                        hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled,
+                        language: container.settingsStore.settings.language,
+                        onSelectCamera: { profile in
+                            container.activateCameraInViewfinder(profile)
+                        },
+                        onLoadFilmStockWithCamera: { profile, stock in
+                            container.cameraViewModel.selectCamera(profile)
+                            container.activateFilmStockInViewfinder(stock, asRoll: false)
+                        },
+                        onSelectSimulationWithCamera: { profile, sim in
+                            container.cameraViewModel.selectCamera(profile)
+                            container.activateSimulationInViewfinder(sim)
+                        },
+                        onOpenPaywall: { context in
+                            container.router.presentPaywall(context)
+                        }
+                    )
+
+                case .film:
+                    FilmLibraryScreen(
+                        filmStocks: container.catalogService.allFilmStocks(),
+                        builtInRecipes: container.catalogService.builtInRecipePresets(),
+                        savedRecipes: container.cameraViewModel.savedRecipes,
+                        activeFilmStockID: container.cameraViewModel.activeFilmStock?.id,
+                        activeSimulation: container.cameraViewModel.activeSimulation,
+                        activeFilmRoll: container.cameraViewModel.activeFilmRoll,
+                        subscriptionState: container.cameraViewModel.subscriptionState,
+                        calibrationViewModel: container.calibrationViewModel,
+                        hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled,
+                        language: container.settingsStore.settings.language,
+                        onLoadFilmStock: { stock, asRoll in
+                            container.activateFilmStockInViewfinder(stock, asRoll: asRoll)
+                        },
+                        onSelectSimulation: { sim in
+                            container.activateSimulationInViewfinder(sim)
+                        },
+                        onShootRecipe: { recipe in
+                            container.activateCustomRecipeInViewfinder(recipe)
+                        },
+                        onOpenRecipeStudio: { seedRecipe in
+                            studioSheetRecipe = seedRecipe
+                            isStudioSheetPresented = true
+                        },
+                        onOpenPaywall: { context in
+                            container.router.presentPaywall(context)
+                        }
+                    )
+
                 case .gallery:
                     GalleryScreen(
                         viewModel: container.galleryViewModel,
@@ -60,19 +123,7 @@ struct RootTabView: View {
                         },
                         language: container.settingsStore.settings.language
                     )
-                case .explore:
-                    ExploreScreen(
-                        viewModel: container.exploreViewModel,
-                        calibrationViewModel: container.calibrationViewModel,
-                        activeCameraID: container.cameraViewModel.activeCamera.id,
-                        onSelectCameraForShooting: { profile in
-                            container.activateCameraInViewfinder(profile)
-                        },
-                        onSelectRecipeForShooting: { recipe in
-                            container.activateCustomRecipeInViewfinder(recipe)
-                        },
-                        language: container.settingsStore.settings.language
-                    )
+
                 case .profile:
                     ProfileScreen(
                         viewModel: container.profileViewModel,
@@ -102,12 +153,31 @@ struct RootTabView: View {
                         container.router.selectedTab = newTab
                     }
                 ),
-                isDarkroom: isDarkroom,
                 language: container.settingsStore.settings.language
             )
         }
-        .background(isDarkroom ? GrainyColors.charcoalPrimary : GrainyColors.paperPrimary)
-        .preferredColorScheme(isDarkroom ? .dark : .light)
+        .background(GrainyColors.charcoalPrimary)
+        .preferredColorScheme(.dark)
+        .fullScreenCover(isPresented: $isStudioSheetPresented, onDismiss: {
+            container.cameraViewModel.refreshSavedRecipes()
+            container.profileViewModel.refreshRecipes()
+        }) {
+            CameraLabScreen(
+                viewModel: container.makeCameraLabViewModel(
+                    baseCamera: studioSheetRecipe.flatMap { container.catalogService.profile(for: $0.baseCameraID) },
+                    initialRecipe: studioSheetRecipe
+                ),
+                hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled,
+                onUseRecipeInCamera: { recipe in
+                    container.activateCustomRecipeInViewfinder(recipe)
+                },
+                onPhotoReRendered: nil,
+                onOpenPaywall: { context in
+                    isStudioSheetPresented = false
+                    container.router.presentPaywall(context)
+                }
+            )
+        }
         .sheet(
             item: Binding(
                 get: { container.router.activePaywallContext },
@@ -126,13 +196,12 @@ struct RootTabView: View {
 
 private struct ArchitecturalTabBar: View {
     @Binding var selectedTab: RootTab
-    let isDarkroom: Bool
     let language: AppLanguage
 
     var body: some View {
         VStack(spacing: 0) {
             Rectangle()
-                .fill(isDarkroom ? GrainyColors.hairlineDark : GrainyColors.hairlineLight)
+                .fill(GrainyColors.hairlineDark)
                 .frame(height: 0.75)
 
             HStack(spacing: 0) {
@@ -143,17 +212,18 @@ private struct ArchitecturalTabBar: View {
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: tab.symbolName)
-                                .font(.system(size: 18, weight: isSelected ? .medium : .regular))
-                                .foregroundStyle(foregroundColor(isSelected: isSelected))
+                                .font(.system(size: 17, weight: isSelected ? .medium : .regular))
+                                .foregroundStyle(isSelected ? GrainyColors.meterAmber : GrainyColors.etchedSilver.opacity(0.7))
 
                             Text(L10n.tabTitle(tab, language: language))
-                                .font(GrainyTypography.instrumentSmall)
-                                .tracking(0.8)
+                                .font(.system(size: 9, weight: isSelected ? .semibold : .medium, design: .monospaced))
+                                .tracking(0.6)
                                 .lineLimit(1)
-                                .foregroundStyle(foregroundColor(isSelected: isSelected))
+                                .minimumScaleFactor(0.8)
+                                .foregroundStyle(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.etchedSilver.opacity(0.65))
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 10)
+                        .padding(.top, 9)
                         .padding(.bottom, 6)
                         .contentShape(Rectangle())
                     }
@@ -162,15 +232,8 @@ private struct ArchitecturalTabBar: View {
                     .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                 }
             }
-            .padding(.horizontal, 8)
-            .background(isDarkroom ? GrainyColors.charcoalPrimary : GrainyColors.paperPrimary)
+            .padding(.horizontal, 6)
+            .background(GrainyColors.charcoalPrimary)
         }
-    }
-
-    private func foregroundColor(isSelected: Bool) -> Color {
-        if isSelected {
-            return isDarkroom ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary
-        }
-        return isDarkroom ? GrainyColors.etchedSilver.opacity(0.65) : GrainyColors.inkSecondary.opacity(0.7)
     }
 }

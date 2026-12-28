@@ -177,7 +177,12 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
 
             if let profile = snap.activeProfile {
                 renderedImage = snap.filter
-                    .renderLiveFrame(renderedImage, profile: profile, recipe: snap.activeRecipe)
+                    .renderLiveFrame(
+                        renderedImage,
+                        profile: profile,
+                        filmStock: snap.activeFilmStock,
+                        recipe: snap.activeRecipe
+                    )
                     .cropped(to: bounds)
             }
 

@@ -48,7 +48,7 @@ struct GalleryScreen: View {
                         kicker: L10n.t("DARKROOM ARCHIVE", vi: "KHO ẢNH BUỒNG TỐI", language: language),
                         title: L10n.t("Gallery", vi: "Thư viện", language: language),
                         trailingLabel: L10n.t("\(photoEntities.count) FRAMES", vi: "\(photoEntities.count) TẤM", language: language),
-                        isDark: false
+                        isDark: true
                     )
 
                     filterStrip
@@ -69,7 +69,8 @@ struct GalleryScreen: View {
                 }
                 .padding(GrainySpacing.lg)
             }
-            .background(GrainyColors.paperPrimary.ignoresSafeArea())
+            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+            .preferredColorScheme(.dark)
             .task {
                 await viewModel.refreshStorageSummary()
             }
@@ -140,13 +141,13 @@ struct GalleryScreen: View {
                         Text(L10n.galleryFilterTitle(filter, language: language))
                             .font(GrainyTypography.instrumentSmall)
                             .tracking(0.9)
-                            .foregroundStyle(isSelected ? GrainyColors.paperPrimary : GrainyColors.inkSecondary)
+                            .foregroundStyle(isSelected ? GrainyColors.charcoalPrimary : GrainyColors.etchedSilver)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
-                            .background(isSelected ? GrainyColors.inkPrimary : GrainyColors.paperSecondary)
+                            .background(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.charcoalElevated)
                             .overlay(
                                 RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                                    .strokeBorder(GrainyColors.hairlineLight, lineWidth: 0.75)
+                                    .strokeBorder(isSelected ? GrainyColors.meterAmber : GrainyColors.hairlineDark, lineWidth: 0.75)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
                     }
@@ -218,7 +219,7 @@ struct GalleryScreen: View {
                 Text("CURATED ALBUMS")
                     .font(GrainyTypography.sectionKicker)
                     .tracking(1.2)
-                    .foregroundStyle(GrainyColors.inkSecondary)
+                    .foregroundStyle(GrainyColors.etchedSilver)
 
                 Spacer()
 
@@ -231,10 +232,10 @@ struct GalleryScreen: View {
                     }
                     .font(GrainyTypography.instrumentSmall)
                     .tracking(0.8)
-                    .foregroundStyle(GrainyColors.paperPrimary)
+                    .foregroundStyle(GrainyColors.charcoalPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GrainyColors.inkPrimary)
+                    .background(GrainyColors.ivoryPrimary)
                     .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
                 }
                 .buttonStyle(.plain)
@@ -263,7 +264,7 @@ struct GalleryScreen: View {
                     } label: {
                         HStack(spacing: 12) {
                             ZStack {
-                                GrainyColors.mutedBeige
+                                GrainyColors.anodizedMetal
                                 if let cover = albumPhotos.first {
                                     VaultThumbnailView(
                                         relativePath: cover.thumbnailRelativePath,
@@ -272,7 +273,7 @@ struct GalleryScreen: View {
                                     )
                                 } else {
                                     Image(systemName: "photo.on.rectangle")
-                                        .foregroundStyle(GrainyColors.inkSecondary)
+                                        .foregroundStyle(GrainyColors.etchedSilver)
                                 }
                             }
                             .frame(width: 54, height: 54)
@@ -282,23 +283,23 @@ struct GalleryScreen: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(album.title)
                                     .font(GrainyTypography.uiTitle)
-                                    .foregroundStyle(GrainyColors.inkPrimary)
+                                    .foregroundStyle(GrainyColors.ivoryPrimary)
                                 Text("\(albumPhotos.count) PHOTOGRAPHS")
                                     .font(GrainyTypography.instrumentSmall)
-                                    .foregroundStyle(GrainyColors.inkSecondary)
+                                    .foregroundStyle(GrainyColors.etchedSilver)
                             }
 
                             Spacer()
 
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(GrainyColors.inkSecondary)
+                                .foregroundStyle(GrainyColors.etchedSilver)
                         }
                         .padding(12)
-                        .background(GrainyColors.paperSecondary)
+                        .background(GrainyColors.charcoalElevated)
                         .overlay(
                             RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                .strokeBorder(GrainyColors.hairlineLight, lineWidth: 0.75)
+                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
                     }
@@ -326,7 +327,7 @@ struct GalleryScreen: View {
                 Text("VIRTUAL FILM ROLLS (\(rollEntities.count))")
                     .font(GrainyTypography.sectionKicker)
                     .tracking(1.2)
-                    .foregroundStyle(GrainyColors.inkSecondary)
+                    .foregroundStyle(GrainyColors.etchedSilver)
 
                 Spacer()
 
@@ -339,10 +340,10 @@ struct GalleryScreen: View {
                     }
                     .font(GrainyTypography.instrumentSmall)
                     .tracking(0.8)
-                    .foregroundStyle(GrainyColors.paperPrimary)
+                    .foregroundStyle(GrainyColors.charcoalPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GrainyColors.inkPrimary)
+                    .background(GrainyColors.ivoryPrimary)
                     .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
                 }
                 .buttonStyle(.plain)
@@ -373,10 +374,10 @@ struct GalleryScreen: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(roll.title)
                                     .font(GrainyTypography.uiTitle)
-                                    .foregroundStyle(GrainyColors.inkPrimary)
-                                Text("\(roll.cameraDisplayName) · \(rollStatusLabel(roll))")
+                                    .foregroundStyle(GrainyColors.ivoryPrimary)
+                                Text("\(roll.cameraDisplayName)\(roll.filmStockName.map { " · \($0)" } ?? "") · \(rollStatusLabel(roll))")
                                     .font(GrainyTypography.uiCaption)
-                                    .foregroundStyle(GrainyColors.inkSecondary)
+                                    .foregroundStyle(GrainyColors.etchedSilver)
                             }
                             Spacer()
                             FilmCounterBadge(
@@ -386,10 +387,10 @@ struct GalleryScreen: View {
                             )
                         }
                         .padding(GrainySpacing.md)
-                        .background(GrainyColors.paperSecondary)
+                        .background(GrainyColors.charcoalElevated)
                         .overlay(
                             RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                .strokeBorder(GrainyColors.hairlineLight, lineWidth: 0.75)
+                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
                     }
@@ -432,10 +433,10 @@ struct GalleryScreen: View {
                         .font(GrainyTypography.cameraPlate)
                         .tracking(1.1)
                 }
-                .foregroundStyle(GrainyColors.paperPrimary)
+                .foregroundStyle(GrainyColors.charcoalPrimary)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
-                .background(GrainyColors.inkPrimary)
+                .background(GrainyColors.ivoryPrimary)
                 .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
             }
             .buttonStyle(.plain)
@@ -453,7 +454,7 @@ struct GalleryScreen: View {
             Text("ORIG \(orig) · SIM \(proc)")
         }
         .font(GrainyTypography.instrumentSmall)
-        .foregroundStyle(GrainyColors.inkSecondary)
+        .foregroundStyle(GrainyColors.etchedSilver)
         .padding(.top, GrainySpacing.sm)
     }
 
@@ -462,23 +463,23 @@ struct GalleryScreen: View {
             Text(kicker)
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
-                .foregroundStyle(GrainyColors.softBrown)
+                .foregroundStyle(GrainyColors.meterAmber)
 
             Text(headline)
                 .font(GrainyTypography.editorialHeadline)
-                .foregroundStyle(GrainyColors.inkPrimary)
+                .foregroundStyle(GrainyColors.ivoryPrimary)
 
             Text(detail)
                 .font(GrainyTypography.uiBody)
-                .foregroundStyle(GrainyColors.inkSecondary)
+                .foregroundStyle(GrainyColors.etchedSilver)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(GrainySpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(GrainyColors.paperSecondary)
+        .background(GrainyColors.charcoalElevated)
         .overlay(
             RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                .strokeBorder(GrainyColors.hairlineLight, lineWidth: 0.75)
+                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
         )
         .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
     }
@@ -513,13 +514,13 @@ private struct AlbumDetailScreen: View {
                     kicker: "ALBUM",
                     title: album.title,
                     trailingLabel: "\(photos.count) FRAMES",
-                    isDark: false
+                    isDark: true
                 )
 
                 if photos.isEmpty {
                     Text("No photographs assigned to this album yet. Open any photo in Gallery and tap Albums to add it.")
                         .font(GrainyTypography.uiBody)
-                        .foregroundStyle(GrainyColors.inkSecondary)
+                        .foregroundStyle(GrainyColors.etchedSilver)
                 } else {
                     LazyVGrid(columns: columns, spacing: 4) {
                         ForEach(photos) { photo in
@@ -541,7 +542,8 @@ private struct AlbumDetailScreen: View {
             }
             .padding(GrainySpacing.lg)
         }
-        .background(GrainyColors.paperPrimary.ignoresSafeArea())
+        .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+        .preferredColorScheme(.dark)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

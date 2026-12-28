@@ -27,9 +27,9 @@ struct ProfileScreen: View {
                 VStack(alignment: .leading, spacing: GrainySpacing.xl) {
                     EditorialSectionHeader(
                         kicker: L10n.t("PHOTOGRAPHER PROFILE", vi: "HỒ SƠ NHIẾP ẢNH", language: lang),
-                        title: viewModel.account.displayName ?? L10n.t("Local Studio", vi: "Buồng tối cục bộ", language: lang),
+                        title: viewModel.account.displayName ?? L10n.t("Darkroom Studio", vi: "Buồng tối cá nhân", language: lang),
                         trailingLabel: viewModel.subscriptionState.plan.displayName,
-                        isDark: false
+                        isDark: true
                     )
 
                     accountCard
@@ -40,7 +40,8 @@ struct ProfileScreen: View {
                 }
                 .padding(GrainySpacing.lg)
             }
-            .background(GrainyColors.paperPrimary.ignoresSafeArea())
+            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+            .preferredColorScheme(.dark)
             .task {
                 await viewModel.loadAccountAndEntitlements()
             }
@@ -89,17 +90,17 @@ struct ProfileScreen: View {
                 Text(viewModel.account.isAnonymous ? "GUEST SESSION" : "SIGNED IN WITH APPLE")
                     .font(GrainyTypography.sectionKicker)
                     .tracking(1.1)
-                    .foregroundStyle(GrainyColors.softBrown)
+                    .foregroundStyle(GrainyColors.meterAmber)
                 Spacer()
                 Text(viewModel.isBackendConfigured ? "SUPABASE READY" : "OFFLINE MODE")
                     .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(viewModel.isBackendConfigured ? GrainyColors.desaturatedOlive : GrainyColors.inkSecondary)
+                    .foregroundStyle(viewModel.isBackendConfigured ? GrainyColors.sageOlive : GrainyColors.etchedSilver)
             }
 
             if viewModel.account.isAnonymous {
-                Text("Sign in with Apple to back up your Camera Lab custom recipes and profile across devices. Your photographs stay private on-device.")
+                Text("Sign in with Apple to back up your custom recipes and profile across devices. Your photographs stay private on-device.")
                     .font(GrainyTypography.uiCaption)
-                    .foregroundStyle(GrainyColors.inkSecondary)
+                    .foregroundStyle(GrainyColors.etchedSilver)
 
                 SignInWithAppleButton(.signIn) { request in
                     request.requestedScopes = [.fullName, .email]
@@ -123,20 +124,20 @@ struct ProfileScreen: View {
                         viewModel.handleAppleSignInFailure(error)
                     }
                 }
-                .signInWithAppleButtonStyle(.black)
+                .signInWithAppleButtonStyle(.white)
                 .frame(height: 46)
                 .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
             } else {
                 if let email = viewModel.account.email {
                     Text(email)
                         .font(GrainyTypography.uiBody)
-                        .foregroundStyle(GrainyColors.inkPrimary)
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
                 }
 
                 if let sync = viewModel.lastSyncSummary {
                     Text("Last synced \(sync.syncedAt.formatted(date: .abbreviated, time: .shortened)) · ↑\(sync.uploadedCount) ↓\(sync.downloadedCount)")
                         .font(GrainyTypography.instrumentSmall)
-                        .foregroundStyle(GrainyColors.desaturatedOlive)
+                        .foregroundStyle(GrainyColors.sageOlive)
                 }
 
                 HStack(spacing: 10) {
@@ -146,10 +147,10 @@ struct ProfileScreen: View {
                         Text(viewModel.isSyncingCloud ? "SYNCING..." : "SYNC RECIPES")
                             .font(GrainyTypography.instrumentSmall)
                             .tracking(0.9)
-                            .foregroundStyle(GrainyColors.paperPrimary)
+                            .foregroundStyle(GrainyColors.charcoalPrimary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 9)
-                            .background(GrainyColors.inkPrimary)
+                            .background(GrainyColors.ivoryPrimary)
                             .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
                     }
                     .buttonStyle(.plain)
@@ -159,7 +160,7 @@ struct ProfileScreen: View {
                         Task { await viewModel.signOut() }
                     }
                     .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(GrainyColors.inkSecondary)
+                    .foregroundStyle(GrainyColors.etchedSilver)
                     .buttonStyle(.plain)
 
                     Spacer()
@@ -174,10 +175,10 @@ struct ProfileScreen: View {
             }
         }
         .padding(GrainySpacing.md)
-        .background(GrainyColors.paperSecondary)
+        .background(GrainyColors.charcoalElevated)
         .overlay(
             RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                .strokeBorder(GrainyColors.hairlineLight, lineWidth: 0.75)
+                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
         )
         .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
     }
@@ -249,7 +250,11 @@ struct ProfileScreen: View {
             }
         }
         .padding(GrainySpacing.lg)
-        .background(GrainyColors.charcoalPrimary)
+        .background(GrainyColors.anodizedMetal)
+        .overlay(
+            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
+                .strokeBorder(GrainyColors.meterAmber.opacity(0.4), lineWidth: 0.75)
+        )
         .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
     }
 
@@ -258,7 +263,7 @@ struct ProfileScreen: View {
             Text(L10n.t("MY CAMERA COLLECTION (\(viewModel.ownedCameras.count))", vi: "BỘ SƯU TẬP MÁY ẢNH (\(viewModel.ownedCameras.count))", language: lang))
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
-                .foregroundStyle(GrainyColors.inkSecondary)
+                .foregroundStyle(GrainyColors.etchedSilver)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: GrainySpacing.sm) {
@@ -267,7 +272,7 @@ struct ProfileScreen: View {
                             profile: profile,
                             isSelected: false,
                             isLocked: !viewModel.subscriptionState.canAccess(profile.accessTier),
-                            isDark: false
+                            isDark: true
                         ) {
                             onSelectCameraForShooting(profile)
                         }
@@ -283,7 +288,7 @@ struct ProfileScreen: View {
                 Text(L10n.t("FAVORITE & CUSTOM RECIPES (\(viewModel.savedRecipes.count))", vi: "CÔNG THỨC YÊU THÍCH & TÙY CHỈNH (\(viewModel.savedRecipes.count))", language: lang))
                     .font(GrainyTypography.sectionKicker)
                     .tracking(1.0)
-                    .foregroundStyle(GrainyColors.inkSecondary)
+                    .foregroundStyle(GrainyColors.etchedSilver)
 
                 Spacer()
 
@@ -291,28 +296,28 @@ struct ProfileScreen: View {
                     activeLabRecipe = nil
                     isLabPresented = true
                 } label: {
-                    Text(L10n.t("OPEN LAB +", vi: "MỞ LAB +", language: lang))
+                    Text(L10n.t("RECIPE STUDIO +", vi: "PHÒNG LAB +", language: lang))
                         .font(GrainyTypography.instrumentSmall)
-                        .foregroundStyle(GrainyColors.softBrown)
+                        .foregroundStyle(GrainyColors.meterAmber)
                 }
                 .buttonStyle(.plain)
             }
 
             if viewModel.savedRecipes.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Craft Your Own Film Stock")
+                    Text("Craft Your Own Film Recipe")
                         .font(GrainyTypography.editorialHeadline)
-                        .foregroundStyle(GrainyColors.inkPrimary)
-                    Text("Tune grain, exposure, contrast, temperature, tint, fade, bloom, halation, vignette, and sharpness in Camera Lab. Free tier includes \(SubscriptionState.freeTierCustomRecipeLimit) custom recipe slots.")
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                    Text("Tune Film Simulation, Dynamic Range, Highlight/Shadow Tone, Color Chrome, Grain, Clarity, and 2D WB Shift in Recipe Studio. Free tier includes \(SubscriptionState.freeTierCustomRecipeLimit) custom recipe slots.")
                         .font(GrainyTypography.uiCaption)
-                        .foregroundStyle(GrainyColors.inkSecondary)
+                        .foregroundStyle(GrainyColors.etchedSilver)
                 }
                 .padding(GrainySpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(GrainyColors.paperSecondary)
+                .background(GrainyColors.charcoalElevated)
                 .overlay(
                     RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                        .strokeBorder(GrainyColors.hairlineLight, lineWidth: 0.75)
+                        .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
             } else {
@@ -324,15 +329,21 @@ struct ProfileScreen: View {
                                     if recipe.isFavorite {
                                         Image(systemName: "star.fill")
                                             .font(.system(size: 10))
-                                            .foregroundStyle(GrainyColors.tungstenAmber)
+                                            .foregroundStyle(GrainyColors.meterAmber)
                                     }
                                     Text(recipe.name)
                                         .font(GrainyTypography.uiTitle)
-                                        .foregroundStyle(GrainyColors.inkPrimary)
+                                        .foregroundStyle(GrainyColors.ivoryPrimary)
                                 }
-                                Text("\(Int(recipe.temperature))K · Grain \(Int(recipe.grain * 100))% · Halation \(Int(recipe.halation * 100))%")
-                                    .font(GrainyTypography.instrumentSmall)
-                                    .foregroundStyle(GrainyColors.inkSecondary)
+                                if let fuji = recipe.fujifilmSettings {
+                                    Text("\(fuji.filmSimulation.displayName) · \(fuji.dynamicRange.displayLabel) · \(fuji.formattedWBShift)")
+                                        .font(GrainyTypography.instrumentSmall)
+                                        .foregroundStyle(GrainyColors.meterAmber)
+                                } else {
+                                    Text("\(Int(recipe.temperature))K · Grain \(Int(recipe.grain * 100))% · Halation \(Int(recipe.halation * 100))%")
+                                        .font(GrainyTypography.instrumentSmall)
+                                        .foregroundStyle(GrainyColors.etchedSilver)
+                                }
                             }
                             Spacer()
                             Button("EDIT") {
@@ -340,25 +351,25 @@ struct ProfileScreen: View {
                                 isLabPresented = true
                             }
                             .font(GrainyTypography.instrumentSmall)
-                            .foregroundStyle(GrainyColors.softBrown)
+                            .foregroundStyle(GrainyColors.etchedSilver)
                             .buttonStyle(.plain)
 
                             Button("SHOOT") {
                                 onSelectRecipeForShooting(recipe)
                             }
                             .font(GrainyTypography.instrumentSmall)
-                            .foregroundStyle(GrainyColors.paperPrimary)
+                            .foregroundStyle(GrainyColors.charcoalPrimary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(GrainyColors.inkPrimary)
+                            .background(GrainyColors.ivoryPrimary)
                             .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
                             .buttonStyle(.plain)
                         }
                         .padding(12)
-                        .background(GrainyColors.paperSecondary)
+                        .background(GrainyColors.charcoalElevated)
                         .overlay(
                             RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                .strokeBorder(GrainyColors.hairlineLight, lineWidth: 0.75)
+                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
                     }
@@ -374,17 +385,17 @@ struct ProfileScreen: View {
             Text(L10n.t("APP & PRIVACY SETTINGS", vi: "CÀI ĐẶT ỨNG DỤNG & QUYỀN RIÊNG TƯ", language: lang))
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
-                .foregroundStyle(GrainyColors.inkSecondary)
+                .foregroundStyle(GrainyColors.etchedSilver)
 
             VStack(spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.t("Language", vi: "Ngôn ngữ", language: lang))
                             .font(GrainyTypography.uiTitle)
-                            .foregroundStyle(GrainyColors.inkPrimary)
+                            .foregroundStyle(GrainyColors.ivoryPrimary)
                         Text(L10n.t("Switch interface between English and Vietnamese.", vi: "Chuyển ngôn ngữ giao diện giữa Tiếng Việt và Tiếng Anh.", language: lang))
                             .font(GrainyTypography.uiCaption)
-                            .foregroundStyle(GrainyColors.inkSecondary)
+                            .foregroundStyle(GrainyColors.etchedSilver)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
@@ -418,7 +429,7 @@ struct ProfileScreen: View {
 
                 settingToggle(
                     title: L10n.t("Preserve Untouched Originals", vi: "Giữ ảnh gốc nguyên bản", language: lang),
-                    subtitle: L10n.t("Keep full-resolution original captures for before/after comparison and Camera Lab re-edits.", vi: "Lưu bản gốc độ phân giải đầy đủ để so sánh Trước/Sau và chỉnh lại trong Camera Lab.", language: lang),
+                    subtitle: L10n.t("Keep full-resolution original captures for before/after comparison and Recipe Studio re-edits.", vi: "Lưu bản gốc độ phân giải đầy đủ để so sánh Trước/Sau và chỉnh lại trong Recipe Studio.", language: lang),
                     isOn: $store.settings.saveOriginalPhotos
                 )
 
@@ -455,10 +466,10 @@ struct ProfileScreen: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.t("Export Format", vi: "Định dạng xuất ảnh", language: lang))
                             .font(GrainyTypography.uiBody)
-                            .foregroundStyle(GrainyColors.inkPrimary)
+                            .foregroundStyle(GrainyColors.ivoryPrimary)
                         Text("HEIF preserves wide-gamut Display P3 efficiently.")
                             .font(GrainyTypography.uiCaption)
-                            .foregroundStyle(GrainyColors.inkSecondary)
+                            .foregroundStyle(GrainyColors.etchedSilver)
                     }
                     Spacer()
                     Picker("Export Format", selection: $store.settings.exportFormat) {
@@ -478,23 +489,23 @@ struct ProfileScreen: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Local Photo Vault")
                                 .font(GrainyTypography.uiBody)
-                                .foregroundStyle(GrainyColors.inkPrimary)
+                                .foregroundStyle(GrainyColors.ivoryPrimary)
                             Text("Originals: \(ByteCountFormatter.string(fromByteCount: storage.originalBytes, countStyle: .file)) · Simulated: \(ByteCountFormatter.string(fromByteCount: storage.processedBytes, countStyle: .file))")
                                 .font(GrainyTypography.uiCaption)
-                                .foregroundStyle(GrainyColors.inkSecondary)
+                                .foregroundStyle(GrainyColors.etchedSilver)
                         }
                         Spacer()
                         Text(ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
                             .font(GrainyTypography.instrumentReadout)
-                            .foregroundStyle(GrainyColors.softBrown)
+                            .foregroundStyle(GrainyColors.meterAmber)
                     }
                     .padding(GrainySpacing.md)
                 }
             }
-            .background(GrainyColors.paperSecondary)
+            .background(GrainyColors.charcoalElevated)
             .overlay(
                 RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                    .strokeBorder(GrainyColors.hairlineLight, lineWidth: 0.75)
+                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
             )
             .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
         }
@@ -505,19 +516,19 @@ struct ProfileScreen: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(GrainyTypography.uiBody)
-                    .foregroundStyle(GrainyColors.inkPrimary)
+                    .foregroundStyle(GrainyColors.ivoryPrimary)
                 Text(subtitle)
                     .font(GrainyTypography.uiCaption)
-                    .foregroundStyle(GrainyColors.inkSecondary)
+                    .foregroundStyle(GrainyColors.etchedSilver)
             }
         }
-        .tint(GrainyColors.desaturatedOlive)
+        .tint(GrainyColors.meterAmber)
         .padding(GrainySpacing.md)
     }
 
     private var divider: some View {
         Rectangle()
-            .fill(GrainyColors.hairlineLight)
+            .fill(GrainyColors.hairlineDark)
             .frame(height: 0.5)
     }
 }

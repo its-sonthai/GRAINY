@@ -39,6 +39,9 @@ public struct CapturedPhoto: Identifiable, Codable, Hashable, Sendable {
     public var isFavorite: Bool
     public let filmRollID: UUID?
     public let frameNumber: Int?
+    public let filmStockID: String?
+    public let filmStockName: String?
+    public let simulationName: String?
     public let exif: PhotoEXIFSummary
 
     public init(
@@ -57,6 +60,9 @@ public struct CapturedPhoto: Identifiable, Codable, Hashable, Sendable {
         isFavorite: Bool = false,
         filmRollID: UUID? = nil,
         frameNumber: Int? = nil,
+        filmStockID: String? = nil,
+        filmStockName: String? = nil,
+        simulationName: String? = nil,
         exif: PhotoEXIFSummary = PhotoEXIFSummary()
     ) {
         self.id = id
@@ -74,6 +80,9 @@ public struct CapturedPhoto: Identifiable, Codable, Hashable, Sendable {
         self.isFavorite = isFavorite
         self.filmRollID = filmRollID
         self.frameNumber = frameNumber
+        self.filmStockID = filmStockID
+        self.filmStockName = filmStockName
+        self.simulationName = simulationName
         self.exif = exif
     }
 }
@@ -112,13 +121,16 @@ public enum FilmRollState: String, Codable, Hashable, Sendable {
     case developed
 }
 
-/// Virtual 12/24/36-exposure Film Roll supporting optional Blind / Darkroom Lock mode.
+/// Virtual 12/24/36-exposure Film Roll supporting optional Blind / Darkroom Lock mode
+/// and independent Film Stock selection.
 public struct FilmRoll: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public var title: String
     public let cameraID: String
     public let cameraDisplayName: String
     public let recipeID: UUID?
+    public let filmStockID: String?
+    public let filmStockName: String?
     public let capacity: FilmRollCapacity
     public var capturedCount: Int
     public let isBlindMode: Bool
@@ -132,6 +144,8 @@ public struct FilmRoll: Identifiable, Codable, Hashable, Sendable {
         cameraID: String,
         cameraDisplayName: String,
         recipeID: UUID? = nil,
+        filmStockID: String? = nil,
+        filmStockName: String? = nil,
         capacity: FilmRollCapacity,
         capturedCount: Int = 0,
         isBlindMode: Bool = false,
@@ -144,6 +158,8 @@ public struct FilmRoll: Identifiable, Codable, Hashable, Sendable {
         self.cameraID = cameraID
         self.cameraDisplayName = cameraDisplayName
         self.recipeID = recipeID
+        self.filmStockID = filmStockID
+        self.filmStockName = filmStockName
         self.capacity = capacity
         self.capturedCount = capturedCount
         self.isBlindMode = isBlindMode

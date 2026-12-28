@@ -1,17 +1,23 @@
 import Foundation
 import GrainyCore
 
-/// Production repository serving GRAINY's camera catalog and curated editorial stories.
-/// Starts strictly with the five launch cameras; designed to merge Supabase remote catalog drops in Phase 8.
+/// Production repository serving GRAINY's full camera collection (Digital, Analog Film, Special),
+/// 19 independent Film Stocks, 10 Fujifilm-inspired Recipes, and curated editorial stories.
 public final class CameraCatalogRepository: CameraCatalogServicing {
     private let profiles: [CameraProfile]
+    private let filmStocks: [FilmStock]
+    private let recipePresets: [BuiltInRecipePreset]
     private let stories: [EditorialStory]
 
     public init(
-        profiles: [CameraProfile] = BuiltInCameraProfiles.initialCollection,
+        profiles: [CameraProfile] = BuiltInCameraProfiles.fullCollection,
+        filmStocks: [FilmStock] = BuiltInFilmStocks.allStocks,
+        recipePresets: [BuiltInRecipePreset] = BuiltInRecipeCatalog.presets,
         stories: [EditorialStory] = BuiltInEditorialStories.launchStories
     ) {
         self.profiles = profiles.sorted { $0.sortOrder < $1.sortOrder }
+        self.filmStocks = filmStocks
+        self.recipePresets = recipePresets
         self.stories = stories
     }
 
@@ -21,6 +27,10 @@ public final class CameraCatalogRepository: CameraCatalogServicing {
 
     public func profiles(in category: CameraCategory) -> [CameraProfile] {
         profiles.filter { $0.category == category }
+    }
+
+    public func profiles(inGroup group: CameraCollectionGroup) -> [CameraProfile] {
+        profiles.filter { $0.experience.collectionGroup == group }
     }
 
     public func profile(for id: String) -> CameraProfile? {
@@ -33,6 +43,22 @@ public final class CameraCatalogRepository: CameraCatalogServicing {
 
     public func featuredStories() -> [EditorialStory] {
         stories
+    }
+
+    public func allFilmStocks() -> [FilmStock] {
+        filmStocks
+    }
+
+    public func filmStocks(in category: FilmStockCategory) -> [FilmStock] {
+        filmStocks.filter { $0.category == category }
+    }
+
+    public func filmStock(for id: String) -> FilmStock? {
+        filmStocks.first { $0.id == id }
+    }
+
+    public func builtInRecipePresets() -> [BuiltInRecipePreset] {
+        recipePresets
     }
 }
 

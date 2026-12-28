@@ -4,9 +4,14 @@ import GrainyUI
 import PhotosUI
 import SwiftUI
 
-/// Interactive 11-parameter darkroom recipe studio with live GPU preview, split/hold compare,
-/// base-camera selection, saved recipes shelf (save, rename, duplicate, favorite, delete),
-/// PhotosPicker sample import, live shooting activation, and non-destructive Gallery re-rendering.
+/// Full Fujifilm-Inspired Recipe Studio & Camera Lab:
+/// - All 11 Fujifilm-inspired Film Simulations
+/// - Dynamic Range (DR100/200/400), Highlight/Shadow Tone, Color, Sharpness, High ISO NR,
+///   Clarity, Grain Strength & Size, Color Chrome Effect, Color Chrome FX Blue,
+///   White Balance Preset + Custom Kelvin + 2D Red/Blue Shift Pad, Simulated Aperture & Light Leaks
+/// - Real-time GPU preview + Before/After split compare + PhotosPicker import
+/// - Save, Edit, Rename, Duplicate, Favorite, Delete, Share Recipe Card, and JSON Import/Export
+/// - Non-destructive full-resolution Gallery photo re-rendering.
 struct CameraLabScreen: View {
     @Bindable var viewModel: CameraLabViewModel
     let hapticsEnabled: Bool
@@ -16,12 +21,13 @@ struct CameraLabScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var pickedPhotoItem: PhotosPickerItem? = nil
+    @State private var isExportSheetPresented: Bool = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 previewViewport
-                    .frame(height: 270)
+                    .frame(height: 248)
                     .padding(.horizontal, GrainySpacing.md)
                     .padding(.top, GrainySpacing.xs)
 
@@ -61,16 +67,17 @@ struct CameraLabScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: GrainySpacing.md) {
                         savedRecipesShelf
-                        baseCameraStrip
+                        baseCameraAndModeStrip
                         parameterGroupBar
-                        parameterSlidersPanel
+                        parameterControlsPanel
+                        importExportShareRow
                         actionButtonsRow
                     }
                     .padding(GrainySpacing.md)
                 }
             }
             .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
-            .navigationTitle("Camera Lab")
+            .navigationTitle("Recipe Studio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -79,7 +86,7 @@ struct CameraLabScreen: View {
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         Button {
                             GrainyHaptics.dialTick(enabled: hapticsEnabled)
                             viewModel.isSplitCompareActive.toggle()
@@ -148,6 +155,12 @@ struct CameraLabScreen: View {
                 TextField("Recipe name", text: $viewModel.renameInput)
                 Button("Save") { viewModel.commitRename() }
                 Button("Cancel", role: .cancel) { viewModel.renamingRecipe = nil }
+            }
+            .sheet(isPresented: $viewModel.isImportSheetPresented) {
+                recipeImportSheet
+            }
+            .sheet(isPresented: $isExportSheetPresented) {
+                recipeExportSheet
             }
         }
         .preferredColorScheme(.dark)
@@ -270,17 +283,17 @@ struct CameraLabScreen: View {
         }
     }
 
-    // MARK: - Base Camera Emulsion Selector
+    // MARK: - Base Camera & Fujifilm Recipe Toggle
 
-    private var baseCameraStrip: some View {
+    private var baseCameraAndModeStrip: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("BASE EMULSION")
+                Text("BASE CAMERA BODY")
                     .font(GrainyTypography.sectionKicker)
                     .tracking(1.1)
                     .foregroundStyle(GrainyColors.etchedSilver)
                 Spacer()
-                Button("RESET TO BASE") {
+                Button("RESET") {
                     GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
                     viewModel.resetToBaseCamera()
                 }
@@ -293,9 +306,14 @@ struct CameraLabScreen: View {
                 HStack(spacing: 8) {
                     ForEach(viewModel.availableCameras) { camera in
                         let isSelected = (camera.id == viewModel.selectedBaseCamera.id)
+                        let locked = !viewModel.subscriptionState.canAccess(camera.accessTier)
                         Button {
                             GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
-                            viewModel.selectBaseCamera(camera)
+                            if locked {
+                                onOpenPaywall(.lockedCamera(cameraName: camera.displayName, packID: nil))
+                            } else {
+                                viewModel.selectBaseCamera(camera)
+                            }
                         } label: {
                             HStack(spacing: 6) {
                                 Circle()
@@ -304,6 +322,11 @@ struct CameraLabScreen: View {
                                 Text(camera.displayName)
                                     .font(GrainyTypography.instrumentSmall)
                                     .foregroundStyle(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.etchedSilver)
+                                if locked {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 8))
+                                        .foregroundStyle(GrainyColors.meterAmber)
+                                }
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
@@ -318,10 +341,33 @@ struct CameraLabScreen: View {
                     }
                 }
             }
+
+            Toggle(isOn: Binding(
+                get: { viewModel.draftRecipe.fujifilmSettings != nil },
+                set: { viewModel.toggleFujifilmRecipeMode($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Fujifilm-Inspired Simulation Engine")
+                        .font(GrainyTypography.uiCaption)
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                    Text("Enables 11 film simulations, DR100–400, Color Chrome, Clarity & 2D WB Shift.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(GrainyColors.etchedSilver)
+                }
+            }
+            .tint(GrainyColors.meterAmber)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(GrainyColors.charcoalElevated)
+            .overlay(
+                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
         }
     }
 
-    // MARK: - Grouped 11-Parameter Controls
+    // MARK: - Grouped Parameter Tabs
 
     private var parameterGroupBar: some View {
         HStack(spacing: 0) {
@@ -333,8 +379,10 @@ struct CameraLabScreen: View {
                 } label: {
                     VStack(spacing: 6) {
                         Text(group.rawValue)
-                            .font(GrainyTypography.instrumentSmall)
-                            .tracking(1.0)
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .tracking(0.6)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .foregroundStyle(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.etchedSilver)
 
                         Rectangle()
@@ -352,27 +400,141 @@ struct CameraLabScreen: View {
         }
     }
 
-    private var parameterSlidersPanel: some View {
-        VStack(spacing: GrainySpacing.md) {
+    private var parameterControlsPanel: some View {
+        let isFuji = viewModel.draftRecipe.fujifilmSettings != nil
+        let fuji = viewModel.activeFujifilmSettings
+
+        return VStack(alignment: .leading, spacing: GrainySpacing.md) {
             switch viewModel.selectedGroup {
             case .tone:
-                dialSlider("Exposure", keyPath: \.exposure, range: -2.0...2.0, step: 0.1, defaultVal: viewModel.baselineRecipe.exposure, unit: "EV")
+                if isFuji {
+                    simulationPickerStrip(selected: fuji.filmSimulation)
+
+                    segmentedRow(
+                        title: "DYNAMIC RANGE",
+                        options: DynamicRangeMode.allCases,
+                        selected: fuji.dynamicRange,
+                        label: { $0.displayLabel }
+                    ) { next in
+                        viewModel.updateFujifilmSetting { $0.dynamicRange = next }
+                    }
+
+                    fujiDialSlider("Highlight Tone", value: Double(fuji.highlightTone), range: -2.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
+                        viewModel.updateFujifilmSetting { $0.highlightTone = Float(val) }
+                    }
+                    fujiDialSlider("Shadow Tone", value: Double(fuji.shadowTone), range: -2.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
+                        viewModel.updateFujifilmSetting { $0.shadowTone = Float(val) }
+                    }
+                }
+
+                dialSlider("Exposure Comp", keyPath: \.exposure, range: -2.0...2.0, step: 0.1, defaultVal: viewModel.baselineRecipe.exposure, unit: "EV")
                 dialSlider("Contrast", keyPath: \.contrast, range: 0.5...1.6, step: 0.05, defaultVal: viewModel.baselineRecipe.contrast, unit: "×")
-                dialSlider("Fade", keyPath: \.fade, range: 0.0...0.25, step: 0.01, defaultVal: viewModel.baselineRecipe.fade, unit: "")
+                dialSlider("Matte Fade", keyPath: \.fade, range: 0.0...0.25, step: 0.01, defaultVal: viewModel.baselineRecipe.fade, unit: "")
 
             case .color:
-                dialSlider("Temperature", keyPath: \.temperature, range: 3200...8000, step: 50, defaultVal: viewModel.baselineRecipe.temperature, unit: "K")
-                dialSlider("Tint", keyPath: \.tint, range: -50...50, step: 1, defaultVal: viewModel.baselineRecipe.tint, unit: "")
-                dialSlider("Saturation", keyPath: \.saturation, range: 0.0...2.0, step: 0.05, defaultVal: viewModel.baselineRecipe.saturation, unit: "×")
+                if isFuji {
+                    whiteBalancePresetStrip(selected: fuji.whiteBalancePreset)
 
-            case .optics:
-                dialSlider("Bloom", keyPath: \.bloom, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.bloom, unit: "")
-                dialSlider("Halation", keyPath: \.halation, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.halation, unit: "")
-                dialSlider("Vignette", keyPath: \.vignette, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.vignette, unit: "")
+                    if fuji.whiteBalancePreset == .customKelvin {
+                        fujiDialSlider("Custom Kelvin", value: Double(fuji.customKelvin), range: 2500...10000, step: 100, defaultVal: 5500, unit: "K") { val in
+                            viewModel.updateFujifilmSetting { $0.customKelvin = Float(val) }
+                        }
+                    }
+
+                    WhiteBalanceShiftPad(
+                        redShift: Binding(
+                            get: { viewModel.activeFujifilmSettings.wbShiftRed },
+                            set: { val in viewModel.updateFujifilmSetting { $0.wbShiftRed = val } }
+                        ),
+                        blueShift: Binding(
+                            get: { viewModel.activeFujifilmSettings.wbShiftBlue },
+                            set: { val in viewModel.updateFujifilmSetting { $0.wbShiftBlue = val } }
+                        ),
+                        hapticsEnabled: hapticsEnabled
+                    )
+
+                    fujiDialSlider("Color", value: Double(fuji.color), range: -4.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
+                        viewModel.updateFujifilmSetting { $0.color = Float(val) }
+                    }
+
+                    segmentedRow(
+                        title: "COLOR CHROME EFFECT",
+                        options: ColorChromeStrength.allCases,
+                        selected: fuji.colorChromeEffect,
+                        label: { $0.displayLabel }
+                    ) { next in
+                        viewModel.updateFujifilmSetting { $0.colorChromeEffect = next }
+                    }
+
+                    segmentedRow(
+                        title: "COLOR CHROME FX BLUE",
+                        options: ColorChromeStrength.allCases,
+                        selected: fuji.colorChromeFXBlue,
+                        label: { $0.displayLabel }
+                    ) { next in
+                        viewModel.updateFujifilmSetting { $0.colorChromeFXBlue = next }
+                    }
+                } else {
+                    dialSlider("Temperature", keyPath: \.temperature, range: 3200...8000, step: 50, defaultVal: viewModel.baselineRecipe.temperature, unit: "K")
+                    dialSlider("Tint", keyPath: \.tint, range: -50...50, step: 1, defaultVal: viewModel.baselineRecipe.tint, unit: "")
+                    dialSlider("Saturation", keyPath: \.saturation, range: 0.0...2.0, step: 0.05, defaultVal: viewModel.baselineRecipe.saturation, unit: "×")
+                }
 
             case .texture:
-                dialSlider("Grain", keyPath: \.grain, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.grain, unit: "")
-                dialSlider("Sharpness", keyPath: \.sharpness, range: -0.5...1.2, step: 0.05, defaultVal: viewModel.baselineRecipe.sharpness, unit: "")
+                if isFuji {
+                    segmentedRow(
+                        title: "GRAIN EFFECT STRENGTH",
+                        options: GrainEffectStrength.allCases,
+                        selected: fuji.grainStrength,
+                        label: { $0.displayLabel }
+                    ) { next in
+                        viewModel.updateFujifilmSetting { $0.grainStrength = next }
+                    }
+
+                    segmentedRow(
+                        title: "GRAIN SIZE",
+                        options: GrainEffectSize.allCases,
+                        selected: fuji.grainSize,
+                        label: { $0.displayLabel }
+                    ) { next in
+                        viewModel.updateFujifilmSetting { $0.grainSize = next }
+                    }
+
+                    fujiDialSlider("Clarity", value: Double(fuji.clarity), range: -5.0...5.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
+                        viewModel.updateFujifilmSetting { $0.clarity = Float(val) }
+                    }
+                    fujiDialSlider("Sharpness", value: Double(fuji.sharpnessStep), range: -4.0...4.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
+                        viewModel.updateFujifilmSetting { $0.sharpnessStep = Float(val) }
+                    }
+                    fujiDialSlider("High ISO Noise Reduction", value: Double(fuji.highISONoiseReduction), range: -4.0...4.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
+                        viewModel.updateFujifilmSetting { $0.highISONoiseReduction = Float(val) }
+                    }
+                } else {
+                    dialSlider("Grain", keyPath: \.grain, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.grain, unit: "")
+                    dialSlider("Sharpness", keyPath: \.sharpness, range: -0.5...1.2, step: 0.05, defaultVal: viewModel.baselineRecipe.sharpness, unit: "")
+                }
+
+            case .optics:
+                dialSlider("Optical Bloom", keyPath: \.bloom, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.bloom, unit: "")
+                dialSlider("Film Halation", keyPath: \.halation, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.halation, unit: "")
+                dialSlider("Lens Vignette", keyPath: \.vignette, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.vignette, unit: "")
+
+                if isFuji {
+                    fujiDialSlider("Light Leak", value: Double(fuji.lightLeakIntensity), range: 0.0...1.0, step: 0.05, defaultVal: 0.0, unit: "") { val in
+                        viewModel.updateFujifilmSetting { $0.lightLeakIntensity = Float(val) }
+                    }
+
+                    fujiDialSlider(
+                        "Aperture (SIM · Optical Vignette)",
+                        value: fuji.simulatedApertureF ?? 2.8,
+                        range: 1.4...11.0,
+                        step: 0.2,
+                        defaultVal: 2.8,
+                        unit: "f"
+                    ) { val in
+                        viewModel.updateFujifilmSetting { $0.simulatedApertureF = val }
+                    }
+                }
             }
         }
         .padding(GrainySpacing.md)
@@ -382,6 +544,145 @@ struct CameraLabScreen: View {
                 .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
         )
         .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+    }
+
+    private func simulationPickerStrip(selected: FilmSimulationType) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("FILM SIMULATION (INSPIRED SOFTWARE SIMULATION)")
+                .font(GrainyTypography.instrumentSmall)
+                .foregroundStyle(GrainyColors.etchedSilver)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(FilmSimulationType.allCases) { sim in
+                        let isSelected = sim == selected
+                        let isLocked = !viewModel.subscriptionState.canAccessSimulation(sim)
+                        Button {
+                            GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                            if isLocked {
+                                onOpenPaywall(.lockedSimulation(simulationName: sim.displayName))
+                            } else {
+                                viewModel.selectFilmSimulation(sim)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(GrainyColors.fromHex(sim.accentHex))
+                                    .frame(width: 6, height: 6)
+                                Text(sim.displayName)
+                                    .font(GrainyTypography.instrumentSmall)
+                                    .foregroundStyle(isSelected ? GrainyColors.charcoalPrimary : GrainyColors.ivoryPrimary)
+                                if isLocked {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 8))
+                                        .foregroundStyle(GrainyColors.meterAmber)
+                                }
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.charcoalPrimary)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                    .strokeBorder(isSelected ? GrainyColors.meterAmber : GrainyColors.hairlineDark, lineWidth: 0.75)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func whiteBalancePresetStrip(selected: WhiteBalancePreset) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("WHITE BALANCE")
+                .font(GrainyTypography.instrumentSmall)
+                .foregroundStyle(GrainyColors.etchedSilver)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(WhiteBalancePreset.allCases) { preset in
+                        let isSelected = preset == selected
+                        Button {
+                            GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                            viewModel.updateFujifilmSetting { $0.whiteBalancePreset = preset }
+                        } label: {
+                            Text(preset.displayName.uppercased())
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(isSelected ? GrainyColors.charcoalPrimary : GrainyColors.ivoryPrimary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6)
+                                .background(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.charcoalPrimary)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                        .strokeBorder(isSelected ? GrainyColors.meterAmber : GrainyColors.hairlineDark, lineWidth: 0.75)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func segmentedRow<T: Identifiable & Equatable>(
+        title: String,
+        options: [T],
+        selected: T,
+        label: @escaping (T) -> String,
+        onSelect: @escaping (T) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(GrainyTypography.instrumentSmall)
+                .foregroundStyle(GrainyColors.etchedSilver)
+
+            HStack(spacing: 6) {
+                ForEach(options) { option in
+                    let active = option == selected
+                    Button {
+                        GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                        onSelect(option)
+                    } label: {
+                        Text(label(option))
+                            .font(GrainyTypography.instrumentSmall)
+                            .foregroundStyle(active ? GrainyColors.charcoalPrimary : GrainyColors.ivoryPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(active ? GrainyColors.ivoryPrimary : GrainyColors.charcoalPrimary)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                    .strokeBorder(active ? GrainyColors.meterAmber : GrainyColors.hairlineDark, lineWidth: 0.75)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func fujiDialSlider(
+        _ title: String,
+        value: Double,
+        range: ClosedRange<Double>,
+        step: Double,
+        defaultVal: Double,
+        unit: String,
+        onChange: @escaping (Double) -> Void
+    ) -> some View {
+        MechanicalDialSlider(
+            title: title,
+            value: Binding(get: { value }, set: onChange),
+            range: range,
+            step: step,
+            defaultValue: defaultVal,
+            unitSuffix: unit,
+            isDark: true,
+            hapticsEnabled: hapticsEnabled
+        )
     }
 
     private func dialSlider(
@@ -409,6 +710,177 @@ struct CameraLabScreen: View {
             isDark: true,
             hapticsEnabled: hapticsEnabled
         )
+    }
+
+    // MARK: - Import, Export & Share Recipe
+
+    private var importExportShareRow: some View {
+        HStack(spacing: 8) {
+            ShareLink(item: viewModel.shareableRecipeCardText) {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.and.arrow.up")
+                    Text("SHARE CARD")
+                }
+                .font(GrainyTypography.instrumentSmall)
+                .foregroundStyle(GrainyColors.ivoryPrimary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(GrainyColors.charcoalElevated)
+                .overlay(
+                    RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                        .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+            }
+
+            Button {
+                if viewModel.subscriptionState.canUseRecipeImportExport {
+                    _ = viewModel.prepareExportJSON()
+                    isExportSheetPresented = true
+                } else {
+                    onOpenPaywall(.recipeStudioPro)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("EXPORT JSON")
+                    if !viewModel.subscriptionState.canUseRecipeImportExport {
+                        Image(systemName: "lock.fill").font(.system(size: 8))
+                    }
+                }
+                .font(GrainyTypography.instrumentSmall)
+                .foregroundStyle(GrainyColors.ivoryPrimary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(GrainyColors.charcoalElevated)
+                .overlay(
+                    RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                        .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                if viewModel.subscriptionState.canUseRecipeImportExport {
+                    viewModel.isImportSheetPresented = true
+                } else {
+                    onOpenPaywall(.recipeStudioPro)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("IMPORT JSON")
+                    if !viewModel.subscriptionState.canUseRecipeImportExport {
+                        Image(systemName: "lock.fill").font(.system(size: 8))
+                    }
+                }
+                .font(GrainyTypography.instrumentSmall)
+                .foregroundStyle(GrainyColors.ivoryPrimary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(GrainyColors.charcoalElevated)
+                .overlay(
+                    RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                        .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var recipeImportSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: GrainySpacing.md) {
+                Text("Paste a GRAINY recipe JSON shared by another photographer to import all simulation and color settings.")
+                    .font(GrainyTypography.uiCaption)
+                    .foregroundStyle(GrainyColors.etchedSilver)
+
+                TextEditor(text: $viewModel.importJSONInput)
+                    .font(.system(size: 11, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(10)
+                    .background(GrainyColors.charcoalElevated)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
+                            .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+
+                Button {
+                    _ = viewModel.importRecipeFromJSON(viewModel.importJSONInput)
+                } label: {
+                    Text("IMPORT RECIPE")
+                        .font(GrainyTypography.cameraPlate)
+                        .tracking(1.0)
+                        .foregroundStyle(GrainyColors.charcoalPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(GrainyColors.ivoryPrimary)
+                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(GrainySpacing.lg)
+            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+            .navigationTitle("Import Recipe JSON")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cancel") { viewModel.isImportSheetPresented = false }
+                        .foregroundStyle(GrainyColors.meterAmber)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var recipeExportSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: GrainySpacing.md) {
+                Text("Share this recipe JSON so other photographers can import the exact simulation parameters.")
+                    .font(GrainyTypography.uiCaption)
+                    .foregroundStyle(GrainyColors.etchedSilver)
+
+                ScrollView {
+                    Text(viewModel.exportedRecipeJSON ?? "")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                .background(GrainyColors.charcoalElevated)
+                .overlay(
+                    RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
+                        .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+
+                if let json = viewModel.exportedRecipeJSON {
+                    ShareLink(item: json) {
+                        Text("SHARE RECIPE JSON")
+                            .font(GrainyTypography.cameraPlate)
+                            .tracking(1.0)
+                            .foregroundStyle(GrainyColors.charcoalPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(GrainyColors.ivoryPrimary)
+                            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                    }
+                }
+            }
+            .padding(GrainySpacing.lg)
+            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+            .navigationTitle("Export Recipe JSON")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { isExportSheetPresented = false }
+                        .foregroundStyle(GrainyColors.meterAmber)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 
     // MARK: - Primary Actions

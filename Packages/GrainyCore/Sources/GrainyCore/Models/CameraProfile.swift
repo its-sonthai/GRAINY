@@ -175,6 +175,10 @@ public struct OpticalProfile: Codable, Hashable, Sendable {
     public var chromaticAberrationRatio: Float
     /// Vintage peripheral corner softness (0.0 ... 0.6).
     public var edgeSoftness: Float
+    /// Edge-bleeding analog light leak intensity (0.0 ... 1.0).
+    public var lightLeakIntensity: Float
+    /// Additive RGB tint for analog light leaks (warm tungsten/red-orange default).
+    public var lightLeakTint: RGBVector
 
     public init(
         halationIntensity: Float,
@@ -186,7 +190,9 @@ public struct OpticalProfile: Codable, Hashable, Sendable {
         vignetteIntensity: Float,
         vignetteFalloff: Float,
         chromaticAberrationRatio: Float,
-        edgeSoftness: Float
+        edgeSoftness: Float,
+        lightLeakIntensity: Float = 0.0,
+        lightLeakTint: RGBVector = RGBVector(r: 0.96, g: 0.34, b: 0.12)
     ) {
         self.halationIntensity = halationIntensity
         self.halationThreshold = halationThreshold
@@ -198,6 +204,31 @@ public struct OpticalProfile: Codable, Hashable, Sendable {
         self.vignetteFalloff = vignetteFalloff
         self.chromaticAberrationRatio = chromaticAberrationRatio
         self.edgeSoftness = edgeSoftness
+        self.lightLeakIntensity = lightLeakIntensity
+        self.lightLeakTint = lightLeakTint
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case halationIntensity, halationThreshold, halationRadiusRatio
+        case bloomIntensity, bloomThreshold, bloomRadiusRatio
+        case vignetteIntensity, vignetteFalloff, chromaticAberrationRatio, edgeSoftness
+        case lightLeakIntensity, lightLeakTint
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.halationIntensity = try c.decode(Float.self, forKey: .halationIntensity)
+        self.halationThreshold = try c.decode(Float.self, forKey: .halationThreshold)
+        self.halationRadiusRatio = try c.decode(Float.self, forKey: .halationRadiusRatio)
+        self.bloomIntensity = try c.decode(Float.self, forKey: .bloomIntensity)
+        self.bloomThreshold = try c.decode(Float.self, forKey: .bloomThreshold)
+        self.bloomRadiusRatio = try c.decode(Float.self, forKey: .bloomRadiusRatio)
+        self.vignetteIntensity = try c.decode(Float.self, forKey: .vignetteIntensity)
+        self.vignetteFalloff = try c.decode(Float.self, forKey: .vignetteFalloff)
+        self.chromaticAberrationRatio = try c.decode(Float.self, forKey: .chromaticAberrationRatio)
+        self.edgeSoftness = try c.decode(Float.self, forKey: .edgeSoftness)
+        self.lightLeakIntensity = try c.decodeIfPresent(Float.self, forKey: .lightLeakIntensity) ?? 0.0
+        self.lightLeakTint = try c.decodeIfPresent(RGBVector.self, forKey: .lightLeakTint) ?? RGBVector(r: 0.96, g: 0.34, b: 0.12)
     }
 }
 
@@ -248,19 +279,72 @@ public struct ExperienceProfile: Codable, Hashable, Sendable {
     public var focalLengthHintMM: Int
     public var isoLabel: String
     public var filmStockCode: String
+    public var bodyStyle: CameraBodyStyle
+    public var shootingMode: CameraShootingMode
+    public var collectionGroup: CameraCollectionGroup
+    public var supportsFilmRollSelection: Bool
+    public var supportsFilmSimulations: Bool
+    public var supportedFilmStockCategories: [FilmStockCategory]
+    public var defaultSimulation: FilmSimulationType?
+    public var defaultApertureLabel: String
+    public var defaultShutterLabel: String
 
     public init(
         shutterStyle: ShutterFeedbackStyle,
         accentHex: String,
         focalLengthHintMM: Int,
         isoLabel: String,
-        filmStockCode: String
+        filmStockCode: String,
+        bodyStyle: CameraBodyStyle = .classicSLR,
+        shootingMode: CameraShootingMode = .analogFilm,
+        collectionGroup: CameraCollectionGroup = .analog,
+        supportsFilmRollSelection: Bool = true,
+        supportsFilmSimulations: Bool = false,
+        supportedFilmStockCategories: [FilmStockCategory] = FilmStockCategory.allCases,
+        defaultSimulation: FilmSimulationType? = nil,
+        defaultApertureLabel: String = "f/2.8",
+        defaultShutterLabel: String = "1/125"
     ) {
         self.shutterStyle = shutterStyle
         self.accentHex = accentHex
         self.focalLengthHintMM = focalLengthHintMM
         self.isoLabel = isoLabel
         self.filmStockCode = filmStockCode
+        self.bodyStyle = bodyStyle
+        self.shootingMode = shootingMode
+        self.collectionGroup = collectionGroup
+        self.supportsFilmRollSelection = supportsFilmRollSelection
+        self.supportsFilmSimulations = supportsFilmSimulations
+        self.supportedFilmStockCategories = supportedFilmStockCategories
+        self.defaultSimulation = defaultSimulation
+        self.defaultApertureLabel = defaultApertureLabel
+        self.defaultShutterLabel = defaultShutterLabel
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case shutterStyle, accentHex, focalLengthHintMM, isoLabel, filmStockCode
+        case bodyStyle, shootingMode, collectionGroup
+        case supportsFilmRollSelection, supportsFilmSimulations
+        case supportedFilmStockCategories, defaultSimulation
+        case defaultApertureLabel, defaultShutterLabel
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.shutterStyle = try c.decode(ShutterFeedbackStyle.self, forKey: .shutterStyle)
+        self.accentHex = try c.decode(String.self, forKey: .accentHex)
+        self.focalLengthHintMM = try c.decode(Int.self, forKey: .focalLengthHintMM)
+        self.isoLabel = try c.decode(String.self, forKey: .isoLabel)
+        self.filmStockCode = try c.decode(String.self, forKey: .filmStockCode)
+        self.bodyStyle = try c.decodeIfPresent(CameraBodyStyle.self, forKey: .bodyStyle) ?? .classicSLR
+        self.shootingMode = try c.decodeIfPresent(CameraShootingMode.self, forKey: .shootingMode) ?? .analogFilm
+        self.collectionGroup = try c.decodeIfPresent(CameraCollectionGroup.self, forKey: .collectionGroup) ?? .analog
+        self.supportsFilmRollSelection = try c.decodeIfPresent(Bool.self, forKey: .supportsFilmRollSelection) ?? true
+        self.supportsFilmSimulations = try c.decodeIfPresent(Bool.self, forKey: .supportsFilmSimulations) ?? false
+        self.supportedFilmStockCategories = try c.decodeIfPresent([FilmStockCategory].self, forKey: .supportedFilmStockCategories) ?? FilmStockCategory.allCases
+        self.defaultSimulation = try c.decodeIfPresent(FilmSimulationType.self, forKey: .defaultSimulation)
+        self.defaultApertureLabel = try c.decodeIfPresent(String.self, forKey: .defaultApertureLabel) ?? "f/2.8"
+        self.defaultShutterLabel = try c.decodeIfPresent(String.self, forKey: .defaultShutterLabel) ?? "1/125"
     }
 }
 

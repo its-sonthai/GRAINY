@@ -18,7 +18,16 @@ public final class SimulationLiveFrameAdapter: LiveFrameFiltering {
         profile: CameraProfile,
         recipe: CameraRecipe?
     ) -> CIImage {
-        engine.simulateLiveFrame(input, profile: profile, recipe: recipe)
+        engine.simulateLiveFrame(input, profile: profile, filmStock: nil, recipe: recipe)
+    }
+
+    public func renderLiveFrame(
+        _ input: CIImage,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?
+    ) -> CIImage {
+        engine.simulateLiveFrame(input, profile: profile, filmStock: filmStock, recipe: recipe)
     }
 }
 
@@ -40,6 +49,30 @@ public final class GPUCameraPreviewAdapter: CameraPreviewRendering {
             profile: profile,
             preset: mapPreset(scene),
             includeDateStamp: true
+        )
+    }
+
+    public func renderFilmStockPreview(stock: FilmStock, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data? {
+        await renderer.renderFilmStockPreviewData(
+            stock: stock,
+            baseProfile: baseProfile,
+            preset: mapPreset(scene)
+        )
+    }
+
+    public func renderSimulationPreview(simulation: FilmSimulationType, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data? {
+        await renderer.renderSimulationPreviewData(
+            simulation: simulation,
+            baseProfile: baseProfile,
+            preset: mapPreset(scene)
+        )
+    }
+
+    public func renderRecipePreview(recipe: CameraRecipe, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data? {
+        await renderer.renderRecipeCardPreviewData(
+            recipe: recipe,
+            baseProfile: baseProfile,
+            preset: mapPreset(scene)
         )
     }
 

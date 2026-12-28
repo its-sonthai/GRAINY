@@ -18,17 +18,19 @@ struct QuickCameraSwitcherSheet: View {
             VStack(alignment: .leading, spacing: GrainySpacing.md) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        categoryChip(title: "ALL LAUNCH", isSelected: viewModel.selectedCategoryFilter == nil) {
+                        categoryChip(title: "ALL (\(viewModel.availableCameras.count))", isSelected: viewModel.selectedCollectionGroupFilter == nil) {
+                            viewModel.selectedCollectionGroupFilter = nil
                             viewModel.selectedCategoryFilter = nil
                         }
-                        ForEach(CameraCategory.allCases) { category in
-                            let count = viewModel.availableCameras.filter { $0.category == category }.count
+                        ForEach(CameraCollectionGroup.allCases) { group in
+                            let count = viewModel.availableCameras.filter { $0.experience.collectionGroup == group }.count
                             if count > 0 {
                                 categoryChip(
-                                    title: "\(category.shortLabel) (\(count))",
-                                    isSelected: viewModel.selectedCategoryFilter == category
+                                    title: "\(group.shortLabel) (\(count))",
+                                    isSelected: viewModel.selectedCollectionGroupFilter == group
                                 ) {
-                                    viewModel.selectedCategoryFilter = category
+                                    viewModel.selectedCollectionGroupFilter = group
+                                    viewModel.selectedCategoryFilter = nil
                                 }
                             }
                         }
@@ -139,7 +141,7 @@ struct QuickCameraSwitcherSheet: View {
                             Button {
                                 onOpenCalibrationMatrix()
                             } label: {
-                                Text("COMPARE ALL 5 →")
+                                Text("COMPARE LOOKS →")
                                     .font(GrainyTypography.instrumentSmall)
                                     .tracking(0.8)
                                     .foregroundStyle(GrainyColors.meterAmber)

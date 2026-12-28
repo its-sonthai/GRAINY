@@ -72,13 +72,37 @@ public struct SubscriptionState: Codable, Hashable, Sendable {
     public var canExportFullResolution: Bool {
         isProActive
     }
+
+    public func canAccessFilmStock(_ stock: FilmStock) -> Bool {
+        canAccess(stock.accessTier)
+    }
+
+    public func canAccessSimulation(_ simulation: FilmSimulationType) -> Bool {
+        canAccess(simulation.accessTier)
+    }
+
+    /// Recipe JSON import/export & advanced WB/Color Chrome controls unlock with GRAINY Pro.
+    public var canUseRecipeImportExport: Bool {
+        isProActive
+    }
+
+    public var canUseAdvancedRecipeControls: Bool {
+        isProActive
+    }
+
+    public var canUseWatermarkFreeExport: Bool {
+        true
+    }
 }
 
 /// Editorial context describing why the user opened the Paywall so messaging highlights photographic craft.
 public enum PaywallContext: Hashable, Sendable, Identifiable {
     case generalMembership
     case lockedCamera(cameraName: String, packID: String?)
+    case lockedFilmStock(stockName: String)
+    case lockedSimulation(simulationName: String)
     case cameraLabRecipeLimit
+    case recipeStudioPro
     case advancedFilmRoll
     case highResolutionExport
 
@@ -86,7 +110,10 @@ public enum PaywallContext: Hashable, Sendable, Identifiable {
         switch self {
         case .generalMembership: "general"
         case .lockedCamera(let name, let pack): "camera-\(name)-\(pack ?? "pro")"
+        case .lockedFilmStock(let name): "stock-\(name)"
+        case .lockedSimulation(let name): "sim-\(name)"
         case .cameraLabRecipeLimit: "lab-limit"
+        case .recipeStudioPro: "recipe-studio-pro"
         case .advancedFilmRoll: "film-roll"
         case .highResolutionExport: "full-res-export"
         }
@@ -96,7 +123,10 @@ public enum PaywallContext: Hashable, Sendable, Identifiable {
         switch self {
         case .generalMembership: "GRAINY PRO MEMBERSHIP"
         case .lockedCamera: "COLLECTOR'S CAMERA BAG"
+        case .lockedFilmStock: "FILM STOCK ARCHIVE"
+        case .lockedSimulation: "FILM SIMULATION STUDIO"
         case .cameraLabRecipeLimit: "DARKROOM RECIPE ARCHIVE"
+        case .recipeStudioPro: "FUJIFILM-INSPIRED RECIPE STUDIO"
         case .advancedFilmRoll: "ADVANCED FILM ROLLS"
         case .highResolutionExport: "PRINT-GRADE RESOLUTION"
         }
@@ -108,8 +138,14 @@ public enum PaywallContext: Hashable, Sendable, Identifiable {
             "Every Camera Tells a Different Story."
         case .lockedCamera(let cameraName, _):
             "Shoot With \(cameraName) & the Complete Collection."
+        case .lockedFilmStock(let stockName):
+            "Load \(stockName) & All 19 Analog Film Stocks."
+        case .lockedSimulation(let simulationName):
+            "Unlock \(simulationName) & Every Film Simulation."
         case .cameraLabRecipeLimit:
             "Build an Unlimited Personal Film Recipe Library."
+        case .recipeStudioPro:
+            "Master Every Tone, Color Chrome & White Balance Shift."
         case .advancedFilmRoll:
             "Load Full 24 & 36-Exposure Rolls With Darkroom Lock."
         case .highResolutionExport:
@@ -120,11 +156,17 @@ public enum PaywallContext: Hashable, Sendable, Identifiable {
     public var editorialSubheadline: String {
         switch self {
         case .generalMembership:
-            "Unlock every virtual film body, CCD compact, experimental optic, unlimited Camera Lab recipes, 36-exposure Blind Rolls, and full native Display P3 exports."
+            "Unlock every digital simulation body, analog film camera, 19 film stocks, all 11 film simulations, unlimited custom recipes, 36-exposure Blind Rolls, and full native Display P3 exports."
         case .lockedCamera:
-            "Collect individual camera packs or unlock the entire expanding catalog with GRAINY Pro."
+            "Collect individual camera packs or unlock the entire expanding digital, analog, and specialty camera bag with GRAINY Pro."
+        case .lockedFilmStock:
+            "Load rare slide, high-ISO monochrome, cinema 800T, and experimental stocks into any compatible analog camera body."
+        case .lockedSimulation:
+            "Access Classic Negative, Nostalgic Negative, ETERNA, ETERNA Bleach Bypass, ACROS, and full manual recipe sharing."
         case .cameraLabRecipeLimit:
-            "Your Free tier includes \(SubscriptionState.freeTierCustomRecipeLimit) custom recipes. Upgrade to craft, duplicate, and cloud-sync unlimited stocks."
+            "Your Free tier includes \(SubscriptionState.freeTierCustomRecipeLimit) custom recipes. Upgrade to craft, duplicate, import/export, and cloud-sync unlimited stocks."
+        case .recipeStudioPro:
+            "Import, export, and share custom Fujifilm-inspired recipes with full Color Chrome, WB Shift, Clarity, and Dynamic Range controls."
         case .advancedFilmRoll:
             "Experience true analog discipline: seal your roll in Blind Mode until the final 24th or 36th frame, then develop a full high-res contact sheet."
         case .highResolutionExport:
@@ -350,6 +392,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var showFramelines: Bool
     public var showCompositionGrid: Bool
     public var language: AppLanguage
+    public var lastSelectedCameraID: String?
+    public var lastSelectedFilmStockID: String?
+    public var lastSelectedSimulationRaw: String?
 
     public init(
         saveOriginalPhotos: Bool = true,
@@ -361,7 +406,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
         analyticsEnabled: Bool = true,
         showFramelines: Bool = true,
         showCompositionGrid: Bool = false,
-        language: AppLanguage = .english
+        language: AppLanguage = .english,
+        lastSelectedCameraID: String? = nil,
+        lastSelectedFilmStockID: String? = nil,
+        lastSelectedSimulationRaw: String? = nil
     ) {
         self.saveOriginalPhotos = saveOriginalPhotos
         self.exportFormat = exportFormat
@@ -373,6 +421,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.showFramelines = showFramelines
         self.showCompositionGrid = showCompositionGrid
         self.language = language
+        self.lastSelectedCameraID = lastSelectedCameraID
+        self.lastSelectedFilmStockID = lastSelectedFilmStockID
+        self.lastSelectedSimulationRaw = lastSelectedSimulationRaw
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -386,6 +437,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case showFramelines
         case showCompositionGrid
         case language
+        case lastSelectedCameraID
+        case lastSelectedFilmStockID
+        case lastSelectedSimulationRaw
     }
 
     public init(from decoder: any Decoder) throws {
@@ -400,5 +454,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.showFramelines = try container.decodeIfPresent(Bool.self, forKey: .showFramelines) ?? true
         self.showCompositionGrid = try container.decodeIfPresent(Bool.self, forKey: .showCompositionGrid) ?? false
         self.language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .english
+        self.lastSelectedCameraID = try container.decodeIfPresent(String.self, forKey: .lastSelectedCameraID)
+        self.lastSelectedFilmStockID = try container.decodeIfPresent(String.self, forKey: .lastSelectedFilmStockID)
+        self.lastSelectedSimulationRaw = try container.decodeIfPresent(String.self, forKey: .lastSelectedSimulationRaw)
     }
 }

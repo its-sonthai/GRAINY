@@ -61,6 +61,8 @@ public final class SwiftDataRecipeStore: RecipeRecordStoring {
             existing.halation = recipe.halation
             existing.vignette = recipe.vignette
             existing.sharpness = recipe.sharpness
+            existing.fujifilmSettingsJSON = CustomRecipeEntity.encodeFuji(recipe.fujifilmSettings)
+            existing.authorNote = recipe.authorNote
         } else {
             var sanitized = recipe
             sanitized.name = trimmed

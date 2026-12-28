@@ -221,6 +221,10 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         frameStore.updateActiveProfile(profile)
     }
 
+    public func updateActiveFilmStock(_ filmStock: FilmStock?) async {
+        frameStore.updateActiveFilmStock(filmStock)
+    }
+
     public func updateActiveRecipe(_ recipe: CameraRecipe?) async {
         frameStore.updateActiveRecipe(recipe)
     }

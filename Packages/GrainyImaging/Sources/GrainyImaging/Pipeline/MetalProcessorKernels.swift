@@ -42,6 +42,14 @@ struct ColorToneUniforms {
     var highlightTintR: Float
     var highlightTintG: Float
     var highlightTintB: Float
+
+    var highlightTone: Float
+    var shadowTone: Float
+    var colorChromeStrength: Float
+    var colorChromeBlueStrength: Float
+    var clarity: Float
+    var monochromeWeight: Float
+    var sepiaAmount: Float
 }
 
 struct HighlightExtractUniforms {
@@ -72,6 +80,11 @@ struct LensOpticsUniforms {
     var vignetteFalloff: Float
     var flashFalloffStrength: Float
     var flashSpecularBoost: Float
+    var lightLeakIntensity: Float
+    var lightLeakR: Float
+    var lightLeakG: Float
+    var lightLeakB: Float
+    var lightLeakSeed: Float
 }
 
 struct GrainNoiseUniforms {
@@ -173,7 +186,14 @@ final class ColorToneProcessorKernel: CIImageProcessorKernel {
             shadowTintB: params.shadowTint.b,
             highlightTintR: params.highlightTint.r,
             highlightTintG: params.highlightTint.g,
-            highlightTintB: params.highlightTint.b
+            highlightTintB: params.highlightTint.b,
+            highlightTone: params.highlightTone,
+            shadowTone: params.shadowTone,
+            colorChromeStrength: params.colorChromeStrength,
+            colorChromeBlueStrength: params.colorChromeBlueStrength,
+            clarity: params.clarity,
+            monochromeWeight: params.monochromeWeight,
+            sepiaAmount: params.sepiaAmount
         )
 
         dispatchComputeKernel(
@@ -255,6 +275,9 @@ struct LensOpticsArgs: Sendable {
     let vignetteFalloff: Float
     let flashFalloffStrength: Float
     let flashSpecularBoost: Float
+    let lightLeakIntensity: Float
+    let lightLeakTint: RGBVector
+    let lightLeakSeed: Float
 }
 
 final class LensOpticsProcessorKernel: CIImageProcessorKernel {
@@ -298,7 +321,12 @@ final class LensOpticsProcessorKernel: CIImageProcessorKernel {
             vignetteIntensity: args.vignetteIntensity,
             vignetteFalloff: args.vignetteFalloff,
             flashFalloffStrength: args.flashFalloffStrength,
-            flashSpecularBoost: args.flashSpecularBoost
+            flashSpecularBoost: args.flashSpecularBoost,
+            lightLeakIntensity: args.lightLeakIntensity,
+            lightLeakR: args.lightLeakTint.r,
+            lightLeakG: args.lightLeakTint.g,
+            lightLeakB: args.lightLeakTint.b,
+            lightLeakSeed: args.lightLeakSeed
         )
 
         dispatchComputeKernel(

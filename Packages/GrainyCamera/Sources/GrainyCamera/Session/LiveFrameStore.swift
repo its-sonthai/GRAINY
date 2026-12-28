@@ -27,9 +27,16 @@ public struct SendablePixelBuffer: @unchecked Sendable {
     }
 }
 
-/// Phase 3+ GPU live frame filter extension point.
+/// Phase 3+ GPU live frame filter extension point supporting composable (profile, filmStock, recipe).
 public protocol LiveFrameFiltering: Sendable {
     func renderLiveFrame(_ input: CIImage, profile: CameraProfile, recipe: CameraRecipe?) -> CIImage
+    func renderLiveFrame(_ input: CIImage, profile: CameraProfile, filmStock: FilmStock?, recipe: CameraRecipe?) -> CIImage
+}
+
+public extension LiveFrameFiltering {
+    func renderLiveFrame(_ input: CIImage, profile: CameraProfile, filmStock: FilmStock?, recipe: CameraRecipe?) -> CIImage {
+        renderLiveFrame(input, profile: profile, recipe: recipe)
+    }
 }
 
 /// Identity filter used when simulation engine is detached.
@@ -47,6 +54,7 @@ public final class LiveFrameStore: Sendable {
         public let frame: SendablePixelBuffer?
         public let generation: UInt64
         public let activeProfile: CameraProfile?
+        public let activeFilmStock: FilmStock?
         public let activeRecipe: CameraRecipe?
         public let filter: any LiveFrameFiltering
     }
@@ -55,6 +63,7 @@ public final class LiveFrameStore: Sendable {
         var latestFrame: SendablePixelBuffer?
         var generation: UInt64 = 0
         var activeProfile: CameraProfile?
+        var activeFilmStock: FilmStock?
         var activeRecipe: CameraRecipe?
         var filter: any LiveFrameFiltering
     }
@@ -63,7 +72,14 @@ public final class LiveFrameStore: Sendable {
 
     public init(filter: any LiveFrameFiltering = PassThroughLiveFrameFilter()) {
         self.lock = OSAllocatedUnfairLock(
-            initialState: State(latestFrame: nil, generation: 0, activeProfile: nil, activeRecipe: nil, filter: filter)
+            initialState: State(
+                latestFrame: nil,
+                generation: 0,
+                activeProfile: nil,
+                activeFilmStock: nil,
+                activeRecipe: nil,
+                filter: filter
+            )
         )
     }
 
@@ -77,6 +93,13 @@ public final class LiveFrameStore: Sendable {
     public func updateActiveProfile(_ profile: CameraProfile) {
         lock.withLock { state in
             state.activeProfile = profile
+            state.generation &+= 1
+        }
+    }
+
+    public func updateActiveFilmStock(_ filmStock: FilmStock?) {
+        lock.withLock { state in
+            state.activeFilmStock = filmStock
             state.generation &+= 1
         }
     }
@@ -108,6 +131,7 @@ public final class LiveFrameStore: Sendable {
                 frame: state.latestFrame,
                 generation: state.generation,
                 activeProfile: state.activeProfile,
+                activeFilmStock: state.activeFilmStock,
                 activeRecipe: state.activeRecipe,
                 filter: state.filter
             )

@@ -22,8 +22,14 @@ final class AppNavigationAndViewModelTests: XCTestCase {
         XCTAssertEqual(container.router.selectedTab, .camera)
         XCTAssertEqual(container.cameraViewModel.activeCamera.id, LaunchCameraID.milkAndCream)
 
+        container.router.openCameras()
+        XCTAssertEqual(container.router.selectedTab, .cameras)
+
+        container.router.openFilm()
+        XCTAssertEqual(container.router.selectedTab, .film)
+
         container.router.openExplore()
-        XCTAssertEqual(container.router.selectedTab, .explore)
+        XCTAssertEqual(container.router.selectedTab, .film)
 
         container.activateCameraInViewfinder(BuiltInCameraProfiles.ccdFlash)
         XCTAssertEqual(container.router.selectedTab, .camera)

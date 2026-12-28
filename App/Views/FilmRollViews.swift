@@ -226,6 +226,58 @@ struct FilmRollLoadSheet: View {
                 }
             }
 
+            // Optional Film Stock selector when camera accepts interchangeable rolls
+            if viewModel.selectedCamera.experience.supportsFilmRollSelection, !viewModel.availableFilmStocks.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("FILM STOCK EMULSION")
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.etchedSilver)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            recipeChip(title: "CAMERA NATIVE", isSelected: viewModel.selectedFilmStock == nil) {
+                                viewModel.selectedFilmStock = nil
+                            }
+                            ForEach(viewModel.availableFilmStocks) { stock in
+                                let isSelected = viewModel.selectedFilmStock?.id == stock.id
+                                let isLocked = !viewModel.subscriptionState.canAccessFilmStock(stock)
+                                Button {
+                                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                                    if isLocked {
+                                        onOpenPaywall(.lockedFilmStock(stockName: stock.name))
+                                    } else {
+                                        viewModel.selectedFilmStock = stock
+                                    }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Circle()
+                                            .fill(GrainyColors.fromHex(stock.accentHex))
+                                            .frame(width: 6, height: 6)
+                                        Text(stock.name.uppercased())
+                                            .font(GrainyTypography.instrumentSmall)
+                                            .foregroundStyle(isSelected ? GrainyColors.charcoalPrimary : GrainyColors.ivoryPrimary)
+                                        if isLocked {
+                                            Image(systemName: "lock.fill")
+                                                .font(.system(size: 8))
+                                                .foregroundStyle(GrainyColors.meterAmber)
+                                        }
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.charcoalElevated)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                            .strokeBorder(isSelected ? GrainyColors.meterAmber : GrainyColors.hairlineDark, lineWidth: 0.75)
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+
             // Optional custom recipe selector matching chosen camera
             let matchingRecipes = viewModel.savedRecipes.filter { $0.baseCameraID == viewModel.selectedCamera.id }
             if !matchingRecipes.isEmpty {

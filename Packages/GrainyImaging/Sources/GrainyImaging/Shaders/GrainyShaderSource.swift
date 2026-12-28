@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 /// Embedded Metal Shading Language source compiled at runtime per MTLDevice.
 /// Embedding directly in Swift guarantees deterministic availability across iOS devices,
@@ -10,7 +10,7 @@ enum GrainyShaderSource {
 using namespace metal;
 
 // ============================================================================
-// GRAINY — Custom Metal Compute Kernels for Extended Linear Display P3 Imaging
+// GRAINY â€” Custom Metal Compute Kernels for Extended Linear Display P3 Imaging
 // All spatial parameters are resolution-independent (normalized to image short edge)
 // and tile-aware via fullExtent + outputOrigin + inputOrigin for seamless 48MP renders.
 // ============================================================================
@@ -57,6 +57,15 @@ struct ColorToneUniforms {
     float highlightTintR;
     float highlightTintG;
     float highlightTintB;
+
+    // Fujifilm-inspired Tone, Color Chrome, Monochrome & Sepia controls
+    float highlightTone;          // -2.0 ... +4.0
+    float shadowTone;             // -2.0 ... +4.0
+    float colorChromeStrength;    // 0.0 ... 1.0
+    float colorChromeBlueStrength;// 0.0 ... 1.0
+    float clarity;                // -1.0 ... +1.0
+    float monochromeWeight;       // 0.0 ... 1.0
+    float sepiaAmount;            // 0.0 ... 1.0
 };
 
 struct HighlightExtractUniforms {
@@ -87,6 +96,11 @@ struct LensOpticsUniforms {
     float vignetteFalloff;
     float flashFalloffStrength;
     float flashSpecularBoost;
+    float lightLeakIntensity;
+    float lightLeakR;
+    float lightLeakG;
+    float lightLeakB;
+    float lightLeakSeed;
 };
 
 struct GrainNoiseUniforms {
@@ -191,7 +205,8 @@ static inline float valueNoise2D(float2 p, float seed) {
 }
 
 // ============================================================================
-// KERNEL 1: Linear Color Science, 3x3 Crosstalk Matrix, Highlight Roll-Off & Tone Curve
+// KERNEL 1: Linear Color Science, 3x3 Crosstalk Matrix, Highlight/Shadow Tone,
+//           Color Chrome, Monochrome/Sepia & 5-Point Characteristic Curve
 // ============================================================================
 kernel void grainy_color_tone_kernel(
     texture2d<float, access::read> inTex [[texture(0)]],
@@ -225,18 +240,17 @@ kernel void grainy_color_tone_kernel(
     );
     rgb = max(matrixed, float3(0.0f));
 
-    // 3. Linear highlight shoulder compression (creamy film shoulder vs crisp CCD)
+    // 3. Linear highlight shoulder compression (creamy film shoulder vs crisp CCD / DR200 / DR400)
     float lumaLin = dot(rgb, kP3Luma);
     if (lumaLin > u.highlightKnee) {
         float compressedLuma = compressHighlightShoulder(lumaLin, u.highlightKnee, u.highlightRolloff);
         float ratio = compressedLuma / max(lumaLin, 1e-5f);
-        // Subtle film highlight desaturation as highlights compress into shoulder
         float3 scaled = rgb * ratio;
         float desatAmt = clamp((lumaLin - u.highlightKnee) * 0.45f * u.highlightRolloff, 0.0f, 0.55f);
         rgb = mix(scaled, float3(compressedLuma), desatAmt);
     }
 
-    // 4. Perceptual characteristic curve, contrast & shadow lift
+    // 4. Perceptual characteristic curve, contrast, shadow lift & Fujifilm Highlight/Shadow Tone
     float3 p = linearToPerceptual3(rgb);
 
     // Shadow lift concentrated in toe
@@ -244,23 +258,56 @@ kernel void grainy_color_tone_kernel(
     float shadowWeight = pow(max(1.0f - clamp(lumaP, 0.0f, 1.0f), 1e-6f), 2.2f);
     p += float3(u.shadowLift * shadowWeight * 0.55f);
 
-    // Midtone S-curve contrast around perceptual 0.50
-    p = (p - 0.5f) * u.contrast + 0.5f;
+    // Fujifilm-inspired Highlight Tone (-2 soft ... +4 hard) & Shadow Tone (-2 lifted ... +4 crushed)
+    if (abs(u.highlightTone) > 0.01f) {
+        float hiMask = smoothstep(0.45f, 0.96f, clamp(lumaP, 0.0f, 1.0f));
+        p += float3(u.highlightTone * 0.036f * hiMask);
+    }
+    if (abs(u.shadowTone) > 0.01f) {
+        float shMask = pow(max(1.0f - smoothstep(0.02f, 0.52f, clamp(lumaP, 0.0f, 1.0f)), 0.0f), 1.4f);
+        p -= float3(u.shadowTone * 0.034f * shMask);
+    }
+
+    // Midtone S-curve contrast around perceptual 0.50 (+ subtle clarity midtone slope)
+    float effectiveContrast = u.contrast * (1.0f + u.clarity * 0.14f);
+    p = (p - 0.5f) * effectiveContrast + 0.5f;
 
     // 5-point characteristic film curve
     p.r = evalToneCurve5(p.r, u.curve0, u.curve1, u.curve2, u.curve3, u.curve4);
     p.g = evalToneCurve5(p.g, u.curve0, u.curve1, u.curve2, u.curve3, u.curve4);
     p.b = evalToneCurve5(p.b, u.curve0, u.curve1, u.curve2, u.curve3, u.curve4);
 
-    // 5. Shadow & highlight split tinting
+    // 5. Color Chrome Effect (deepens rich saturated colors) & Color Chrome FX Blue (deepens saturated blues/skies)
     lumaP = clamp(dot(p, kP3Luma), 0.0f, 1.0f);
+    float maxC = max(p.r, max(p.g, p.b));
+    float minC = min(p.r, min(p.g, p.b));
+    float chroma = max(maxC - minC, 0.0f);
+
+    if (u.colorChromeStrength > 0.01f && chroma > 0.08f) {
+        float highSatMask = smoothstep(0.18f, 0.65f, chroma) * smoothstep(0.12f, 0.85f, lumaP);
+        // Deepens luminance of highly saturated reds/oranges/greens while enriching tonal separation
+        float darken = 1.0f - (u.colorChromeStrength * 0.18f * highSatMask);
+        p *= darken;
+        lumaP = clamp(dot(p, kP3Luma), 0.0f, 1.0f);
+    }
+
+    if (u.colorChromeBlueStrength > 0.01f && p.b > p.r && p.b > p.g) {
+        float blueDominance = clamp((p.b - max(p.r, p.g)) * 3.0f, 0.0f, 1.0f);
+        float skyMask = blueDominance * smoothstep(0.15f, 0.90f, lumaP);
+        float blueDarken = 1.0f - (u.colorChromeBlueStrength * 0.22f * skyMask);
+        p *= blueDarken;
+        p.b = min(1.05f, p.b + u.colorChromeBlueStrength * 0.045f * skyMask);
+        lumaP = clamp(dot(p, kP3Luma), 0.0f, 1.0f);
+    }
+
+    // 6. Shadow & highlight split tinting
     float invLuma = 1.0f - lumaP;
     float sMask = invLuma * invLuma;
     float hMask = lumaP * lumaP;
     p += float3(u.shadowTintR, u.shadowTintG, u.shadowTintB) * sMask;
     p += float3(u.highlightTintR, u.highlightTintG, u.highlightTintB) * hMask;
 
-    // 6. Skin-tone protected saturation & vibrance
+    // 7. Skin-tone protected saturation & vibrance
     float skinMask = 0.0f;
     if (p.r > p.g && p.g > p.b) {
         float rgDiff = clamp((p.r - p.g) * 3.5f, 0.0f, 1.0f);
@@ -269,15 +316,31 @@ kernel void grainy_color_tone_kernel(
         skinMask = rgDiff * gbDiff * skinLuma;
     }
 
-    float maxC = max(p.r, max(p.g, p.b));
-    float minC = min(p.r, min(p.g, p.b));
+    maxC = max(p.r, max(p.g, p.b));
+    minC = min(p.r, min(p.g, p.b));
     float currentSat = maxC - minC;
     float vibranceFactor = 1.0f + u.vibrance * (1.0f - currentSat) * (1.0f - skinMask * u.skinToneProtection);
     float satDelta = (u.saturation - 1.0f) * (1.0f - skinMask * u.skinToneProtection * 0.65f);
     float totalSat = max(0.0f, (1.0f + satDelta) * vibranceFactor);
     p = mix(float3(lumaP), p, totalSat);
 
-    // 7. Matte black-point fade
+    // 8. Monochrome (ACROS / B&W) and Darkroom Sepia toning
+    if (u.monochromeWeight > 0.01f) {
+        // Weighted panchromatic silver sensitivity (slightly lifted reds for flattering portraits & sculpted skies)
+        float panLuma = clamp(dot(p, float3(0.30f, 0.59f, 0.11f)), 0.0f, 1.15f);
+        float3 mono = float3(panLuma);
+        if (u.sepiaAmount > 0.01f) {
+            float3 sepiaColor = float3(
+                min(1.12f, panLuma * 1.09f + 0.030f),
+                min(1.08f, panLuma * 0.99f + 0.012f),
+                max(0.0f,  panLuma * 0.82f - 0.015f)
+            );
+            mono = mix(mono, sepiaColor, clamp(u.sepiaAmount, 0.0f, 1.0f));
+        }
+        p = mix(p, mono, clamp(u.monochromeWeight, 0.0f, 1.0f));
+    }
+
+    // 9. Matte black-point fade
     if (u.fadeBlackPoint > 0.0001f) {
         p = u.fadeBlackPoint + p * (1.0f - u.fadeBlackPoint);
     }
@@ -321,7 +384,8 @@ kernel void grainy_highlight_extract_kernel(
 }
 
 // ============================================================================
-// KERNEL 3: Lens Optics — Chromatic Aberration, Peripheral Softness, Flash Falloff & Vignette
+// KERNEL 3: Lens Optics â€” Chromatic Aberration, Peripheral Softness,
+//           Direct Flash Falloff, Analog Light Leaks & Natural Vignette
 // ============================================================================
 kernel void grainy_lens_optics_kernel(
     texture2d<float, access::sample> inTex [[texture(0)]],
@@ -402,6 +466,15 @@ kernel void grainy_lens_optics_kernel(
         rgb *= max(attenuation, 0.08f);
     }
 
+    // 5. Analog film-door edge light leak (warm amber/crimson streak bleeding from frame hinge edge)
+    if (u.lightLeakIntensity > 0.005f) {
+        float edgeHinge = exp(-pow(uv.x / 0.28f, 2.0f)) * (0.45f + 0.55f * exp(-pow((uv.y - 0.62f) / 0.42f, 2.0f)));
+        float cornerBleed = exp(-pow((1.0f - uv.x) / 0.20f, 2.0f)) * exp(-pow((uv.y - 0.22f) / 0.30f, 2.0f)) * 0.55f;
+        float leakMask = clamp(edgeHinge + cornerBleed, 0.0f, 1.0f) * clamp(u.lightLeakIntensity, 0.0f, 1.0f);
+        float3 leakColor = float3(u.lightLeakR, u.lightLeakG, u.lightLeakB);
+        rgb += leakColor * (leakMask * 0.42f);
+    }
+
     outTex.write(float4(max(rgb, float3(0.0f)), centerSample.a), gid);
 }
 
@@ -479,6 +552,5 @@ kernel void grainy_grain_noise_kernel(
     float3 outLinear = perceptualToLinear3(clamp(p, 0.0f, 1.15f));
     outTex.write(float4(outLinear, src.a), gid);
 }
-
 """#
 }
