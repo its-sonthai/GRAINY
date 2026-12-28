@@ -119,7 +119,8 @@ final class Phase11VintageAndRecipeUpgradeTests: XCTestCase {
         XCTAssertGreaterThan(paramsA.highlightRolloff, paramsB.highlightRolloff)
     }
 
-    func testRecipeJSONExportImportAndSwiftDataPersistencePreservesFujifilmSettings() async throws {
+    @MainActor
+    func testRecipeJSONExportImportAndSwiftDataPersistencePreservesFujifilmSettings() throws {
         let modelContainer = try ModelContainerFactory.makeContainer(inMemory: true)
         let store = SwiftDataRecipeStore(modelContainer: modelContainer)
 
