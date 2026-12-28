@@ -1,4 +1,4 @@
-﻿import Foundation
+import Foundation
 
 /// Embedded Metal Shading Language source compiled at runtime per MTLDevice.
 /// Embedding directly in Swift guarantees deterministic availability across iOS devices,
@@ -10,7 +10,7 @@ enum GrainyShaderSource {
 using namespace metal;
 
 // ============================================================================
-// GRAINY â€” Custom Metal Compute Kernels for Extended Linear Display P3 Imaging
+// GRAINY — Custom Metal Compute Kernels for Extended Linear Display P3 Imaging
 // All spatial parameters are resolution-independent (normalized to image short edge)
 // and tile-aware via fullExtent + outputOrigin + inputOrigin for seamless 48MP renders.
 // ============================================================================
@@ -264,7 +264,7 @@ kernel void grainy_color_tone_kernel(
         p += float3(u.highlightTone * 0.036f * hiMask);
     }
     if (abs(u.shadowTone) > 0.01f) {
-        float shMask = pow(max(1.0f - smoothstep(0.02f, 0.52f, clamp(lumaP, 0.0f, 1.0f)), 0.0f), 1.4f);
+        float shMask = pow(max(1.0f - smoothstep(0.02f, 0.52f, clamp(lumaP, 0.0f, 1.0f)), 1e-6f), 1.4f);
         p -= float3(u.shadowTone * 0.034f * shMask);
     }
 
@@ -384,7 +384,7 @@ kernel void grainy_highlight_extract_kernel(
 }
 
 // ============================================================================
-// KERNEL 3: Lens Optics â€” Chromatic Aberration, Peripheral Softness,
+// KERNEL 3: Lens Optics — Chromatic Aberration, Peripheral Softness,
 //           Direct Flash Falloff, Analog Light Leaks & Natural Vignette
 // ============================================================================
 kernel void grainy_lens_optics_kernel(
@@ -468,8 +468,12 @@ kernel void grainy_lens_optics_kernel(
 
     // 5. Analog film-door edge light leak (warm amber/crimson streak bleeding from frame hinge edge)
     if (u.lightLeakIntensity > 0.005f) {
-        float edgeHinge = exp(-pow(uv.x / 0.28f, 2.0f)) * (0.45f + 0.55f * exp(-pow((uv.y - 0.62f) / 0.42f, 2.0f)));
-        float cornerBleed = exp(-pow((1.0f - uv.x) / 0.20f, 2.0f)) * exp(-pow((uv.y - 0.22f) / 0.30f, 2.0f)) * 0.55f;
+        float hx = uv.x / 0.28f;
+        float hy = (uv.y - 0.62f) / 0.42f;
+        float edgeHinge = exp(-(hx * hx)) * (0.45f + 0.55f * exp(-(hy * hy)));
+        float cx = (1.0f - uv.x) / 0.20f;
+        float cy = (uv.y - 0.22f) / 0.30f;
+        float cornerBleed = exp(-(cx * cx)) * exp(-(cy * cy)) * 0.55f;
         float leakMask = clamp(edgeHinge + cornerBleed, 0.0f, 1.0f) * clamp(u.lightLeakIntensity, 0.0f, 1.0f);
         float3 leakColor = float3(u.lightLeakR, u.lightLeakG, u.lightLeakB);
         rgb += leakColor * (leakMask * 0.42f);

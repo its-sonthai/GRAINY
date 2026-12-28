@@ -256,7 +256,7 @@ kernel void grainy_color_tone_kernel(
         p += float3(u.highlightTone * 0.036f * hiMask);
     }
     if (abs(u.shadowTone) > 0.01f) {
-        float shMask = pow(max(1.0f - smoothstep(0.02f, 0.52f, clamp(lumaP, 0.0f, 1.0f)), 0.0f), 1.4f);
+        float shMask = pow(max(1.0f - smoothstep(0.02f, 0.52f, clamp(lumaP, 0.0f, 1.0f)), 1e-6f), 1.4f);
         p -= float3(u.shadowTone * 0.034f * shMask);
     }
 
@@ -460,8 +460,12 @@ kernel void grainy_lens_optics_kernel(
 
     // 5. Analog film-door edge light leak (warm amber/crimson streak bleeding from frame hinge edge)
     if (u.lightLeakIntensity > 0.005f) {
-        float edgeHinge = exp(-pow(uv.x / 0.28f, 2.0f)) * (0.45f + 0.55f * exp(-pow((uv.y - 0.62f) / 0.42f, 2.0f)));
-        float cornerBleed = exp(-pow((1.0f - uv.x) / 0.20f, 2.0f)) * exp(-pow((uv.y - 0.22f) / 0.30f, 2.0f)) * 0.55f;
+        float hx = uv.x / 0.28f;
+        float hy = (uv.y - 0.62f) / 0.42f;
+        float edgeHinge = exp(-(hx * hx)) * (0.45f + 0.55f * exp(-(hy * hy)));
+        float cx = (1.0f - uv.x) / 0.20f;
+        float cy = (uv.y - 0.22f) / 0.30f;
+        float cornerBleed = exp(-(cx * cx)) * exp(-(cy * cy)) * 0.55f;
         float leakMask = clamp(edgeHinge + cornerBleed, 0.0f, 1.0f) * clamp(u.lightLeakIntensity, 0.0f, 1.0f);
         float3 leakColor = float3(u.lightLeakR, u.lightLeakG, u.lightLeakB);
         rgb += leakColor * (leakMask * 0.42f);

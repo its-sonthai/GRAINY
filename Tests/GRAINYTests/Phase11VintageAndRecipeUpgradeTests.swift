@@ -191,8 +191,9 @@ final class Phase11VintageAndRecipeUpgradeTests: XCTestCase {
         }
 
         let engine = CameraSimulationEngine(metalDevice: device)
-        guard let scene = CalibrationSceneGenerator.makeCIImage(preset: .goldenHour, width: 240, height: 180) else {
-            XCTFail("Failed to build calibration scene")
+        guard let portraitScene = CalibrationSceneGenerator.makeCIImage(preset: .daylightPortrait, width: 240, height: 180),
+              let goldenScene = CalibrationSceneGenerator.makeCIImage(preset: .goldenHour, width: 240, height: 180) else {
+            XCTFail("Failed to build calibration scenes")
             return
         }
 
@@ -202,17 +203,20 @@ final class Phase11VintageAndRecipeUpgradeTests: XCTestCase {
         var acrosRecipe = CameraRecipe.baseline(from: BuiltInCameraProfiles.x100Vintage, name: "ACROS")
         acrosRecipe.fujifilmSettings = FujifilmRecipeSettings(filmSimulation: .acros)
 
-        let velviaOut = engine.renderImage(scene, profile: BuiltInCameraProfiles.x100Vintage, recipe: velviaRecipe, mode: .fullResolution, seed: 7)
-        let acrosOut = engine.renderImage(scene, profile: BuiltInCameraProfiles.x100Vintage, recipe: acrosRecipe, mode: .fullResolution, seed: 7)
+        // Daylight portrait has warm skin & walls (no opposing blue sky cancelling mean R-B),
+        // clearly separating vivid color (Velvia) from pure monochrome (ACROS).
+        let velviaOut = engine.renderImage(portraitScene, profile: BuiltInCameraProfiles.x100Vintage, recipe: velviaRecipe, mode: .fullResolution, seed: 7)
+        let acrosOut = engine.renderImage(portraitScene, profile: BuiltInCameraProfiles.x100Vintage, recipe: acrosRecipe, mode: .fullResolution, seed: 7)
 
         let vMetrics = CameraPreviewRenderer.analyzeMetrics(of: velviaOut, using: engine.ciContext)
         let aMetrics = CameraPreviewRenderer.analyzeMetrics(of: acrosOut, using: engine.ciContext)
 
-        XCTAssertGreaterThan(abs(vMetrics.warmthIndex - aMetrics.warmthIndex), 0.02)
+        XCTAssertLessThan(abs(aMetrics.warmthIndex), 0.015, "ACROS monochrome should stay neutral grayscale.")
+        XCTAssertGreaterThan(abs(vMetrics.warmthIndex - aMetrics.warmthIndex), 0.05)
 
         // Film stocks on Classic SLR produce measurably different renders
-        let goldOut = engine.renderImage(scene, profile: BuiltInCameraProfiles.classicSLR, filmStock: BuiltInFilmStocks.gold200, mode: .fullResolution, seed: 7)
-        let coldOut = engine.renderImage(scene, profile: BuiltInCameraProfiles.classicSLR, filmStock: BuiltInFilmStocks.coldBlue, mode: .fullResolution, seed: 7)
+        let goldOut = engine.renderImage(goldenScene, profile: BuiltInCameraProfiles.classicSLR, filmStock: BuiltInFilmStocks.gold200, mode: .fullResolution, seed: 7)
+        let coldOut = engine.renderImage(goldenScene, profile: BuiltInCameraProfiles.classicSLR, filmStock: BuiltInFilmStocks.coldBlue, mode: .fullResolution, seed: 7)
         let gMetrics = CameraPreviewRenderer.analyzeMetrics(of: goldOut, using: engine.ciContext)
         let cMetrics = CameraPreviewRenderer.analyzeMetrics(of: coldOut, using: engine.ciContext)
 

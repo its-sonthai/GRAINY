@@ -20,16 +20,23 @@ enum HalationAndBloomStage {
         let thermalScale = mode.thermalBlurMultiplier
         var result = image
 
-        // 1. Film-base red-orange Halation (specular light bouncing off anti-halation backing)
+        // 1. Film-base red-orange Halation (neutral silver on monochrome stocks so B&W stays pure monochrome)
         if params.halationIntensity > 0.005, params.halationRadiusRatio > 0.0001 {
             let halationRadiusPx = params.halationRadiusRatio * shortEdge * thermalScale
             if halationRadiusPx >= 0.5 {
+                let halationTint: (r: Float, g: Float, b: Float) = if params.monochromeWeight > 0.5 {
+                    params.sepiaAmount > 0.1
+                        ? (r: 1.0, g: 0.90, b: 0.74)
+                        : (r: 1.0, g: 1.0, b: 1.0)
+                } else {
+                    (r: 1.0, g: 0.26, b: 0.07)
+                }
                 let glow = try buildGlowLayer(
                     source: image,
                     extent: extent,
                     threshold: params.halationThreshold,
                     kneeSoftness: 0.14,
-                    tint: (r: 1.0, g: 0.26, b: 0.07),
+                    tint: halationTint,
                     intensity: params.halationIntensity * 0.95,
                     radiusPx: halationRadiusPx,
                     pyramidScale: mode.blurPyramidScale
