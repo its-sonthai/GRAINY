@@ -198,7 +198,7 @@ public enum ImagePipelineDiagnostics {
             if let csName = cs.name as String? {
                 resolvedCSName = csName
             }
-            if cs.usesITUR_2100TF || cs.usesExtendedRange {
+            if CGColorSpaceUsesITUR_2100TF(cs) || CGColorSpaceUsesExtendedRange(cs) {
                 isHDRCS = true
             }
         }

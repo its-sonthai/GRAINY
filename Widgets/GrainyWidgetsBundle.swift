@@ -61,7 +61,7 @@ private let grainyWidgetCameras: [GrainyWidgetCamera] = [
     )
 ]
 
-private struct GrainyWidgetEntry: TimelineEntry {
+private struct GrainyWidgetEntry: TimelineEntry, Sendable {
     let date: Date
 }
 

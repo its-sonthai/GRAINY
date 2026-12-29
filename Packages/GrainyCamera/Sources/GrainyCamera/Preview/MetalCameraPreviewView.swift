@@ -239,7 +239,7 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                let unmanaged = CVImageBufferCreateColorSpaceFromAttachments(attachments) {
                 let cs = unmanaged.takeRetainedValue()
                 // Guard against non-RGB or ITU-R 2100 HLG/PQ HDR transfer functions leaking onto 8-bit 32BGRA buffers
-                guard cs.model == .rgb, !cs.usesITUR_2100TF else {
+                guard cs.model == .rgb, !CGColorSpaceUsesITUR_2100TF(cs) else {
                     return fallbackWideColorP3 ? displayP3 : sRGB
                 }
                 return cs

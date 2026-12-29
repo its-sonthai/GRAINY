@@ -717,7 +717,7 @@ struct CameraScreen: View {
     private var hardwareIconActionBar: some View {
         HStack {
             // 1. Direct Photo Import from Apple Photos (applies active camera/lens/frame/recipe immediately)
-            PhotosPicker(selection: $importedPhotoItem, matching: .images, photoLibrary: .shared()) {
+            PhotosPicker(selection: $importedPhotoItem, matching: .images) {
                 ZStack {
                     if viewModel.isImportingPhoto {
                         ProgressView()

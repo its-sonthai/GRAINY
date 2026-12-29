@@ -518,20 +518,23 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         }
 
         let engineRef = self
-        let composition = try await AVMutableVideoComposition.videoComposition(with: asset) { request in
-            let source = request.sourceImage.clampedToExtent()
-            let rendered: CIImage = if isNormalMode || params.isCreativeNeutral {
-                engineRef.renderNeutralImage(source)
-            } else {
-                engineRef.renderImage(
-                    source,
-                    parameters: params,
-                    mode: .livePreview,
-                    seed: Float(request.compositionTime.seconds * 30.0) + 7.0
-                )
+        let composition = try await AVMutableVideoComposition.videoComposition(
+            with: asset,
+            applyingCIFiltersWithHandler: { request in
+                let source = request.sourceImage.clampedToExtent()
+                let rendered: CIImage = if isNormalMode || params.isCreativeNeutral {
+                    engineRef.renderNeutralImage(source)
+                } else {
+                    engineRef.renderImage(
+                        source,
+                        parameters: params,
+                        mode: .livePreview,
+                        seed: Float(request.compositionTime.seconds * 30.0) + 7.0
+                    )
+                }
+                request.finish(with: rendered.cropped(to: request.sourceImage.extent), context: engineRef.ciContext)
             }
-            request.finish(with: rendered.cropped(to: request.sourceImage.extent), context: engineRef.ciContext)
-        }
+        )
 
         if FileManager.default.fileExists(atPath: outputURL.path) {
             try? FileManager.default.removeItem(at: outputURL)
