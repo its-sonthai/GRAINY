@@ -81,6 +81,9 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
                     if !self.captureSession.isRunning {
                         self.captureSession.startRunning()
                     }
+                    if let device = self.activeDevice {
+                        self.syncSettledColorSpaceOnQueue(device)
+                    }
                     let capabilities = self.computeCapabilitiesOnQueue()
                     self.emitState(.running)
                     continuation.resume(returning: capabilities)
@@ -128,6 +131,9 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
 
                     if currentPosition != targetPosition {
                         try self.switchPhysicalCameraOnQueue(to: targetPosition)
+                        if let device = self.activeDevice {
+                            self.syncSettledColorSpaceOnQueue(device)
+                        }
                     }
 
                     self.currentLens = lens
@@ -229,6 +235,10 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         frameStore.updateActiveRecipe(recipe)
     }
 
+    public func updateNormalMode(_ isNormalMode: Bool) async {
+        frameStore.updateNormalMode(isNormalMode)
+    }
+
     public func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload {
         try await withCheckedThrowingContinuation { continuation in
             sessionQueue.async { [weak self] in
@@ -300,6 +310,9 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         defer { captureSession.commitConfiguration() }
 
         captureSession.sessionPreset = .photo
+        // Disable automatic wide-color reconfiguration BEFORE setting device.activeColorSpace manually
+        // (AVFoundation throws NSInvalidArgumentException if activeColorSpace is written while this is true).
+        captureSession.automaticallyConfiguresCaptureDeviceForWideColor = false
 
         let input = try AVCaptureDeviceInput(device: device)
         guard captureSession.canAddInput(input) else {
@@ -330,6 +343,16 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         installSessionObserversOnQueue()
         isConfigured = true
         AppLogger.camera.info("AVCaptureSession configured with \(device.localizedName, privacy: .public)")
+    }
+
+    /// Re-reads the settled device color space after `commitConfiguration()` / `startRunning()` so wide-color P3
+    /// tagging is never based on pre-commit state.
+    private func syncSettledColorSpaceOnQueue(_ device: AVCaptureDevice) {
+        let isP3 = (device.activeColorSpace == .P3_D65)
+        wideColorP3Lock.withLock { $0 = isP3 }
+        AppLogger.camera.info(
+            "Settled camera colorSpace=\(device.activeColorSpace.rawValue) isVideoHDR=\(device.isVideoHDREnabled) ISO=\(Int(device.iso)) bias=\(device.exposureTargetBias, format: .fixed(precision: 2))EV"
+        )
     }
 
     private func switchPhysicalCameraOnQueue(to position: AVCaptureDevice.Position) throws {
@@ -394,11 +417,26 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
-            // Allow Apple's real-time dual-exposure SDR HDR fusion into 8-bit 32BGRA so bright lights
-            // in dark rooms are highlight-protected instead of blowing out under single-exposure metering.
-            if device.activeFormat.isVideoHDRSupported, device.activeColorSpace != .HLG_BT2020 {
-                device.automaticallyAdjustsVideoHDREnabled = true
+
+            // Strictly disable Video HDR for 8-bit 32BGRA live preview buffers:
+            // Leaving `automaticallyAdjustsVideoHDREnabled = true` allows iOS to engage dual-exposure
+            // Video HDR tone lifting into SDR BGRA buffers, causing overly bright/washed-out live frames
+            // and exposure drift relative to standard SDR captures.
+            if device.activeFormat.isVideoHDRSupported {
+                device.automaticallyAdjustsVideoHDREnabled = false
+                if device.isVideoHDREnabled {
+                    device.isVideoHDREnabled = false
+                }
             }
+
+            // Prefer SDR Wide Color Display P3 (P3_D65) or sRGB; never allow HLG_BT2020 on an 8-bit BGRA SDR stream.
+            let supportedSpaces = device.activeFormat.supportedColorSpaces
+            if supportedSpaces.contains(.P3_D65) {
+                device.activeColorSpace = .P3_D65
+            } else if supportedSpaces.contains(.sRGB) {
+                device.activeColorSpace = .sRGB
+            }
+
             let targetWideZoom = CGFloat(wideBaselineZoomFactor)
             if targetWideZoom >= device.minAvailableVideoZoomFactor,
                targetWideZoom <= device.maxAvailableVideoZoomFactor {

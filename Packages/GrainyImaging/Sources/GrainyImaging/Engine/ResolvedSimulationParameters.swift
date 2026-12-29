@@ -69,6 +69,213 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
     // Framing / stamp
     public let dateStampStyle: DateStampStyle
 
+    public init(
+        whiteBalanceKelvin: Float,
+        tint: Float,
+        wbGainR: Float,
+        wbGainG: Float,
+        wbGainB: Float,
+        saturation: Float,
+        vibrance: Float,
+        colorMatrix: [Float],
+        shadowTint: RGBVector,
+        highlightTint: RGBVector,
+        skinToneProtection: Float,
+        exposureEV: Float,
+        contrast: Float,
+        highlightRolloff: Float,
+        highlightCompressionKnee: Float,
+        shadowLift: Float,
+        fadeBlackPoint: Float,
+        toneCurvePoints: [Float],
+        highlightTone: Float,
+        shadowTone: Float,
+        colorChromeStrength: Float,
+        colorChromeBlueStrength: Float,
+        clarity: Float,
+        highISONoiseReduction: Float,
+        monochromeWeight: Float,
+        sepiaAmount: Float,
+        grainModel: TextureProfile.GrainModel,
+        filmGrainIntensity: Float,
+        filmGrainSizeNormalized: Float,
+        filmGrainRoughness: Float,
+        digitalNoiseIntensity: Float,
+        digitalChromaNoiseRatio: Float,
+        sharpness: Float,
+        halationIntensity: Float,
+        halationThreshold: Float,
+        halationRadiusRatio: Float,
+        bloomIntensity: Float,
+        bloomThreshold: Float,
+        bloomRadiusRatio: Float,
+        vignetteIntensity: Float,
+        vignetteFalloff: Float,
+        chromaticAberrationRatio: Float,
+        edgeSoftness: Float,
+        lightLeakIntensity: Float,
+        lightLeakTint: RGBVector,
+        flashFalloffStrength: Float,
+        flashSpecularBoost: Float,
+        dateStampStyle: DateStampStyle
+    ) {
+        self.whiteBalanceKelvin = whiteBalanceKelvin
+        self.tint = tint
+        self.wbGainR = wbGainR
+        self.wbGainG = wbGainG
+        self.wbGainB = wbGainB
+        self.saturation = saturation
+        self.vibrance = vibrance
+        self.colorMatrix = colorMatrix
+        self.shadowTint = shadowTint
+        self.highlightTint = highlightTint
+        self.skinToneProtection = skinToneProtection
+        self.exposureEV = exposureEV
+        self.contrast = contrast
+        self.highlightRolloff = highlightRolloff
+        self.highlightCompressionKnee = highlightCompressionKnee
+        self.shadowLift = shadowLift
+        self.fadeBlackPoint = fadeBlackPoint
+        self.toneCurvePoints = toneCurvePoints
+        self.highlightTone = highlightTone
+        self.shadowTone = shadowTone
+        self.colorChromeStrength = colorChromeStrength
+        self.colorChromeBlueStrength = colorChromeBlueStrength
+        self.clarity = clarity
+        self.highISONoiseReduction = highISONoiseReduction
+        self.monochromeWeight = monochromeWeight
+        self.sepiaAmount = sepiaAmount
+        self.grainModel = grainModel
+        self.filmGrainIntensity = filmGrainIntensity
+        self.filmGrainSizeNormalized = filmGrainSizeNormalized
+        self.filmGrainRoughness = filmGrainRoughness
+        self.digitalNoiseIntensity = digitalNoiseIntensity
+        self.digitalChromaNoiseRatio = digitalChromaNoiseRatio
+        self.sharpness = sharpness
+        self.halationIntensity = halationIntensity
+        self.halationThreshold = halationThreshold
+        self.halationRadiusRatio = halationRadiusRatio
+        self.bloomIntensity = bloomIntensity
+        self.bloomThreshold = bloomThreshold
+        self.bloomRadiusRatio = bloomRadiusRatio
+        self.vignetteIntensity = vignetteIntensity
+        self.vignetteFalloff = vignetteFalloff
+        self.chromaticAberrationRatio = chromaticAberrationRatio
+        self.edgeSoftness = edgeSoftness
+        self.lightLeakIntensity = lightLeakIntensity
+        self.lightLeakTint = lightLeakTint
+        self.flashFalloffStrength = flashFalloffStrength
+        self.flashSpecularBoost = flashSpecularBoost
+        self.dateStampStyle = dateStampStyle
+    }
+
+    /// Strict mathematically neutral baseline for Normal Mode:
+    /// 0 EV exposure, 1.0× contrast/saturation, identity 3×3 matrix, exact linear tone curve,
+    /// and zero grain, bloom, halation, vignette, tint, fade, or creative tone mapping.
+    public static let neutral = ResolvedSimulationParameters(
+        whiteBalanceKelvin: 5500,
+        tint: 0,
+        wbGainR: 1.0,
+        wbGainG: 1.0,
+        wbGainB: 1.0,
+        saturation: 1.0,
+        vibrance: 0.0,
+        colorMatrix: ColorMatrix3x3.identity.values,
+        shadowTint: .zero,
+        highlightTint: .zero,
+        skinToneProtection: 0.0,
+        exposureEV: 0.0,
+        contrast: 1.0,
+        highlightRolloff: 0.0,
+        highlightCompressionKnee: 1.0,
+        shadowLift: 0.0,
+        fadeBlackPoint: 0.0,
+        toneCurvePoints: [0.0, 0.25, 0.5, 0.75, 1.0],
+        highlightTone: 0.0,
+        shadowTone: 0.0,
+        colorChromeStrength: 0.0,
+        colorChromeBlueStrength: 0.0,
+        clarity: 0.0,
+        highISONoiseReduction: 0.0,
+        monochromeWeight: 0.0,
+        sepiaAmount: 0.0,
+        grainModel: .none,
+        filmGrainIntensity: 0.0,
+        filmGrainSizeNormalized: 0.0,
+        filmGrainRoughness: 0.0,
+        digitalNoiseIntensity: 0.0,
+        digitalChromaNoiseRatio: 0.0,
+        sharpness: 0.0,
+        halationIntensity: 0.0,
+        halationThreshold: 1.0,
+        halationRadiusRatio: 0.0,
+        bloomIntensity: 0.0,
+        bloomThreshold: 1.0,
+        bloomRadiusRatio: 0.0,
+        vignetteIntensity: 0.0,
+        vignetteFalloff: 1.0,
+        chromaticAberrationRatio: 0.0,
+        edgeSoftness: 0.0,
+        lightLeakIntensity: 0.0,
+        lightLeakTint: .zero,
+        flashFalloffStrength: 0.0,
+        flashSpecularBoost: 0.0,
+        dateStampStyle: .none
+    )
+
+    /// Returns true when every creative color, tonal, optical, sharpening, and texture control is neutral,
+    /// allowing Stage B (Creative Image Processing) to be bypassed completely for bit-exact Normal rendering.
+    public var isCreativeNeutral: Bool {
+        let eps: Float = 1e-4
+        guard abs(exposureEV) < eps,
+              abs(wbGainR - 1.0) < eps,
+              abs(wbGainG - 1.0) < eps,
+              abs(wbGainB - 1.0) < eps,
+              abs(contrast - 1.0) < eps,
+              abs(saturation - 1.0) < eps,
+              abs(vibrance) < eps,
+              highlightRolloff < eps,
+              abs(shadowLift) < eps,
+              fadeBlackPoint < eps,
+              abs(highlightTone) < eps,
+              abs(shadowTone) < eps,
+              colorChromeStrength < eps,
+              colorChromeBlueStrength < eps,
+              abs(clarity) < eps,
+              abs(highISONoiseReduction) < eps,
+              monochromeWeight < eps,
+              sepiaAmount < eps,
+              abs(shadowTint.r) < eps, abs(shadowTint.g) < eps, abs(shadowTint.b) < eps,
+              abs(highlightTint.r) < eps, abs(highlightTint.g) < eps, abs(highlightTint.b) < eps,
+              filmGrainIntensity < eps,
+              digitalNoiseIntensity < eps,
+              abs(sharpness) < eps,
+              halationIntensity < eps,
+              bloomIntensity < eps,
+              vignetteIntensity < eps,
+              chromaticAberrationRatio < eps,
+              edgeSoftness < eps,
+              lightLeakIntensity < eps,
+              flashFalloffStrength < eps,
+              flashSpecularBoost < eps else {
+            return false
+        }
+
+        let identity = ColorMatrix3x3.identity.values
+        guard colorMatrix.count == 9 else { return false }
+        for idx in 0..<9 where abs(colorMatrix[idx] - identity[idx]) >= eps {
+            return false
+        }
+
+        let identityCurve: [Float] = [0.0, 0.25, 0.5, 0.75, 1.0]
+        guard toneCurvePoints.count == 5 else { return false }
+        for idx in 0..<5 where abs(toneCurvePoints[idx] - identityCurve[idx]) >= eps {
+            return false
+        }
+
+        return true
+    }
+
     public static func resolve(
         profile: CameraProfile,
         filmStock: FilmStock? = nil,

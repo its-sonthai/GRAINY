@@ -20,8 +20,9 @@ enum FinalPhotoEncoder {
         using ciContext: CIContext,
         originalData: Data,
         preferredExtension: String,
-        profile: CameraProfile,
+        profile: CameraProfile?,
         recipe: CameraRecipe?,
+        isNormalMode: Bool = false,
         preserveLocationMetadata: Bool = true
     ) throws -> EncodedOutput {
         try autoreleasepool {
@@ -42,22 +43,40 @@ enum FinalPhotoEncoder {
 
             var metadata = extractOriginalMetadata(from: originalData)
             // Pixel orientation has already been normalized upright by CIImage(.applyOrientationProperty: true).
+            // Strip stale pixel geometry and source color-profile keys so ImageIO writes the authoritative
+            // Display P3 ICC profile of the rasterized SDR CGImage without conflicting source tags.
             metadata[kCGImagePropertyOrientation as String] = 1
             metadata.removeValue(forKey: kCGImagePropertyPixelWidth as String)
             metadata.removeValue(forKey: kCGImagePropertyPixelHeight as String)
+            metadata.removeValue(forKey: kCGImagePropertyColorModel as String)
+            metadata.removeValue(forKey: kCGImagePropertyProfileName as String)
+            metadata.removeValue(forKey: kCGImagePropertyDepth as String)
+            metadata.removeValue(forKey: kCGImagePropertyHasAlpha as String)
 
             if !preserveLocationMetadata {
                 metadata.removeValue(forKey: kCGImagePropertyGPSDictionary as String)
             }
 
+            let softwareLabel: String = if isNormalMode || profile == nil {
+                "GRAINY — Normal (Neutral)"
+            } else if let profile {
+                "GRAINY — \(profile.displayName)"
+            } else {
+                "GRAINY"
+            }
+
             var tiff = (metadata[kCGImagePropertyTIFFDictionary as String] as? [String: Any]) ?? [:]
-            tiff[kCGImagePropertyTIFFSoftware as String] = "GRAINY — \(profile.displayName)"
+            tiff[kCGImagePropertyTIFFSoftware as String] = softwareLabel
             tiff[kCGImagePropertyTIFFOrientation as String] = 1
             metadata[kCGImagePropertyTIFFDictionary as String] = tiff
 
             var exif = (metadata[kCGImagePropertyExifDictionary as String] as? [String: Any]) ?? [:]
-            let recipeNote = recipe.map { " | Recipe: \($0.name)" } ?? ""
-            exif[kCGImagePropertyExifUserComment as String] = "GRAINY \(profile.displayName) (\(profile.experience.filmStockCode))\(recipeNote)"
+            if isNormalMode || profile == nil {
+                exif[kCGImagePropertyExifUserComment as String] = "GRAINY Normal (Neutral Color-Managed Output)"
+            } else if let profile {
+                let recipeNote = recipe.map { " | Recipe: \($0.name)" } ?? ""
+                exif[kCGImagePropertyExifUserComment as String] = "GRAINY \(profile.displayName) (\(profile.experience.filmStockCode))\(recipeNote)"
+            }
             metadata[kCGImagePropertyExifDictionary as String] = exif
 
             let wantsHEIC = preferredExtension.lowercased() == "heic"

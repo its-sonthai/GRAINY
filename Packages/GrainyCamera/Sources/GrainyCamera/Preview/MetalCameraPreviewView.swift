@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import CoreVideo
 import Foundation
 import GrainyCore
 import Metal
@@ -142,13 +143,19 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
             let drawInterval = signposter.beginInterval("LivePreviewDraw", id: signpostID)
             defer { signposter.endInterval("LivePreviewDraw", drawInterval) }
 
-            // Explicitly tag incoming 8-bit 32BGRA buffers with their capture color space (Display P3 or sRGB)
-            // so Core Image always gamma-decodes into Extended Linear Display P3 before Metal simulation.
-            // Without an explicit tag, untagged CVPixelBuffers bypass linearization and suffer double-gamma blowout.
-            let inputColorSpace = frame.isWideColorP3 ? displayP3ColorSpace : sRGBColorSpace
+            // Technical Color Management (Stage A):
+            // Read the CVPixelBuffer's true CoreVideo color space attachments whenever present so Core Image
+            // performs exact single-pass gamma decoding into Extended Linear Display P3 without mis-tagging
+            // or double-gamma conversion. Only fall back to the device capture color space if untagged.
+            let attachedColorSpace = Self.resolvePixelBufferColorSpace(
+                frame.buffer,
+                fallbackWideColorP3: frame.isWideColorP3,
+                displayP3: displayP3ColorSpace,
+                sRGB: sRGBColorSpace
+            )
             var ciImage = CIImage(
                 cvPixelBuffer: frame.buffer,
-                options: [.colorSpace: inputColorSpace]
+                options: [.colorSpace: attachedColorSpace]
             )
             if frame.rotationCorrectionDegrees == 90 {
                 ciImage = ciImage.oriented(.right)
@@ -175,7 +182,13 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                 .transformed(by: transform)
                 .cropped(to: bounds)
 
-            if let profile = snap.activeProfile {
+            if snap.isNormalMode {
+                // Normal Mode: execute Stage A technical color management only (bit-exact on SDR [0, 1],
+                // smooth shoulder protection only for extended >1.0 linear spikes). Zero creative filters.
+                renderedImage = snap.filter
+                    .renderNormalLiveFrame(renderedImage)
+                    .cropped(to: bounds)
+            } else if let profile = snap.activeProfile {
                 renderedImage = snap.filter
                     .renderLiveFrame(
                         renderedImage,
@@ -191,6 +204,7 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                 commandBuffer: commandBuffer
             )
             destination.colorSpace = displayP3ColorSpace
+            destination.isClamped = true
 
             commandBuffer.addCompletedHandler { _ in
                 releaseSlot()
@@ -210,6 +224,24 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                 releaseSlot()
                 AppLogger.imaging.error("Metal preview render failed: \(error.localizedDescription)")
             }
+        }
+
+        private static func resolvePixelBufferColorSpace(
+            _ pixelBuffer: CVPixelBuffer,
+            fallbackWideColorP3: Bool,
+            displayP3: CGColorSpace,
+            sRGB: CGColorSpace
+        ) -> CGColorSpace {
+            if let attachments = CVBufferCopyAttachments(pixelBuffer, .shouldPropagate),
+               let unmanaged = CVImageBufferCreateColorSpaceFromAttachments(attachments) {
+                let cs = unmanaged.takeRetainedValue()
+                // Guard against non-RGB or ITU-R 2100 HLG/PQ HDR transfer functions leaking onto 8-bit 32BGRA buffers
+                guard cs.model == .rgb, !cs.usesITUR_2100TF else {
+                    return fallbackWideColorP3 ? displayP3 : sRGB
+                }
+                return cs
+            }
+            return fallbackWideColorP3 ? displayP3 : sRGB
         }
     }
 }

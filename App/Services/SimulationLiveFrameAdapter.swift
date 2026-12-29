@@ -13,6 +13,10 @@ public final class SimulationLiveFrameAdapter: LiveFrameFiltering {
         self.engine = engine
     }
 
+    public func renderNormalLiveFrame(_ input: CIImage) -> CIImage {
+        engine.renderNeutralImage(input)
+    }
+
     public func renderLiveFrame(
         _ input: CIImage,
         profile: CameraProfile,

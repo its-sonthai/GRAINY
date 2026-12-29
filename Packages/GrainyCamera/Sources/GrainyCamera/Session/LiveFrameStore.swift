@@ -27,13 +27,19 @@ public struct SendablePixelBuffer: @unchecked Sendable {
     }
 }
 
-/// Phase 3+ GPU live frame filter extension point supporting composable (profile, filmStock, recipe).
+/// Phase 3+ GPU live frame filter extension point supporting composable (profile, filmStock, recipe)
+/// as well as Stage A technical color-managed Normal Mode rendering.
 public protocol LiveFrameFiltering: Sendable {
+    func renderNormalLiveFrame(_ input: CIImage) -> CIImage
     func renderLiveFrame(_ input: CIImage, profile: CameraProfile, recipe: CameraRecipe?) -> CIImage
     func renderLiveFrame(_ input: CIImage, profile: CameraProfile, filmStock: FilmStock?, recipe: CameraRecipe?) -> CIImage
 }
 
 public extension LiveFrameFiltering {
+    func renderNormalLiveFrame(_ input: CIImage) -> CIImage {
+        input
+    }
+
     func renderLiveFrame(_ input: CIImage, profile: CameraProfile, filmStock: FilmStock?, recipe: CameraRecipe?) -> CIImage {
         renderLiveFrame(input, profile: profile, recipe: recipe)
     }
@@ -56,6 +62,7 @@ public final class LiveFrameStore: Sendable {
         public let activeProfile: CameraProfile?
         public let activeFilmStock: FilmStock?
         public let activeRecipe: CameraRecipe?
+        public let isNormalMode: Bool
         public let filter: any LiveFrameFiltering
     }
 
@@ -65,6 +72,7 @@ public final class LiveFrameStore: Sendable {
         var activeProfile: CameraProfile?
         var activeFilmStock: FilmStock?
         var activeRecipe: CameraRecipe?
+        var isNormalMode: Bool = false
         var filter: any LiveFrameFiltering
     }
 
@@ -111,6 +119,13 @@ public final class LiveFrameStore: Sendable {
         }
     }
 
+    public func updateNormalMode(_ isNormalMode: Bool) {
+        lock.withLock { state in
+            state.isNormalMode = isNormalMode
+            state.generation &+= 1
+        }
+    }
+
     public func updateFilter(_ filter: any LiveFrameFiltering) {
         lock.withLock { state in
             state.filter = filter
@@ -133,6 +148,7 @@ public final class LiveFrameStore: Sendable {
                 activeProfile: state.activeProfile,
                 activeFilmStock: state.activeFilmStock,
                 activeRecipe: state.activeRecipe,
+                isNormalMode: state.isNormalMode,
                 filter: state.filter
             )
         }

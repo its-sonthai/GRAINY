@@ -166,6 +166,7 @@ struct RootTabView: View {
                     initialRecipe: studioSheetRecipe
                 ),
                 hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled,
+                language: container.settingsStore.settings.language,
                 onUseRecipeInCamera: { recipe in
                     container.activateCustomRecipeInViewfinder(recipe)
                 },

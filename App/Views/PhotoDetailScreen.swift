@@ -8,6 +8,7 @@ import SwiftUI
 struct PhotoDetailScreen: View {
     @Bindable var viewModel: PhotoDetailViewModel
     let hapticsEnabled: Bool
+    var language: AppLanguage = .english
     let onShootWithCamera: (CameraProfile) -> Void
     let onShootWithRecipe: (CameraRecipe) -> Void
     let makeLabViewModelForPhoto: (CapturedPhoto) -> CameraLabViewModel
@@ -110,6 +111,7 @@ struct PhotoDetailScreen: View {
                 CameraLabScreen(
                     viewModel: makeLabViewModelForPhoto(photo),
                     hapticsEnabled: hapticsEnabled,
+                    language: language,
                     onUseRecipeInCamera: { recipe in
                         dismiss()
                         onShootWithRecipe(recipe)

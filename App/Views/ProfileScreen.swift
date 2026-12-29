@@ -61,6 +61,7 @@ struct ProfileScreen: View {
                 CameraLabScreen(
                     viewModel: makeLabViewModel(activeLabRecipe),
                     hapticsEnabled: hapticsEnabled,
+                    language: lang,
                     onUseRecipeInCamera: onSelectRecipeForShooting,
                     onPhotoReRendered: nil,
                     onOpenPaywall: { context in

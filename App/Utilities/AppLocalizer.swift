@@ -52,6 +52,32 @@ public enum L10n {
         }
     }
 
+    public static func calibrationSceneLabel(_ scene: CalibrationSceneKind, language: AppLanguage) -> String {
+        switch (scene, language) {
+        case (.daylightPortrait, .english): "Portrait"
+        case (.daylightPortrait, .vietnamese): "Chân dung"
+        case (.goldenHour, .english): "Golden"
+        case (.goldenHour, .vietnamese): "Hoàng hôn"
+        case (.directFlashIndoor, .english): "Flash"
+        case (.directFlashIndoor, .vietnamese): "Đèn flash"
+        case (.nightNeon, .english): "Night"
+        case (.nightNeon, .vietnamese): "Ban đêm"
+        }
+    }
+
+    public static func labGroupTitle(_ group: LabParameterGroup, language: AppLanguage) -> String {
+        switch (group, language) {
+        case (.film, .english): "FILM"
+        case (.film, .vietnamese): "PHIM"
+        case (.color, .english): "COLOR"
+        case (.color, .vietnamese): "MÀU SẮC"
+        case (.tone, .english): "TONE"
+        case (.tone, .vietnamese): "SẮC ĐỘ"
+        case (.image, .english): "IMAGE"
+        case (.image, .vietnamese): "HÌNH ẢNH"
+        }
+    }
+
     public static func paywallKicker(_ context: PaywallContext, language: AppLanguage) -> String {
         guard language == .vietnamese else { return context.editorialKicker }
         switch context {

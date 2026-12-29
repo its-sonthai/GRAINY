@@ -95,6 +95,7 @@ struct GalleryScreen: View {
                 PhotoDetailScreen(
                     viewModel: session.detailViewModel,
                     hapticsEnabled: hapticsEnabled,
+                    language: language,
                     onShootWithCamera: onSelectCameraForShooting,
                     onShootWithRecipe: onSelectRecipeForShooting,
                     makeLabViewModelForPhoto: makeLabViewModelForPhoto,

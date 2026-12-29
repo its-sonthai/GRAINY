@@ -23,6 +23,7 @@ actor MockCameraCaptureService: CameraCaptureServicing {
     private(set) var lastZoomFactor: Double?
     private(set) var lastActiveProfileID: String?
     private(set) var lastActiveRecipeID: UUID?
+    private(set) var lastNormalMode: Bool?
     private(set) var captureCallCount = 0
 
     init(
@@ -93,6 +94,10 @@ actor MockCameraCaptureService: CameraCaptureServicing {
 
     func updateActiveRecipe(_ recipe: CameraRecipe?) async {
         lastActiveRecipeID = recipe?.id
+    }
+
+    func updateNormalMode(_ isNormalMode: Bool) async {
+        lastNormalMode = isNormalMode
     }
 
     func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload {

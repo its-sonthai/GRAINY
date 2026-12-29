@@ -27,6 +27,7 @@ public final class CameraViewModel {
     public private(set) var availableCameras: [CameraProfile]
     public private(set) var availableFilmStocks: [FilmStock]
     public private(set) var activeCamera: CameraProfile
+    public private(set) var isNormalModeEnabled: Bool = false
     public private(set) var activeFilmStock: FilmStock? = nil
     public private(set) var activeSimulation: FilmSimulationType = .proviaStandard
     public private(set) var activeRecipe: CameraRecipe? = nil
@@ -134,11 +135,11 @@ public final class CameraViewModel {
     }
 
     public var isDigitalSimulationMode: Bool {
-        activeCamera.experience.supportsFilmSimulations
+        !isNormalModeEnabled && activeCamera.experience.supportsFilmSimulations
     }
 
     public var isAnalogFilmMode: Bool {
-        activeCamera.experience.shootingMode == .analogFilm || activeCamera.experience.supportsFilmRollSelection
+        !isNormalModeEnabled && (activeCamera.experience.shootingMode == .analogFilm || activeCamera.experience.supportsFilmRollSelection)
     }
 
     public var compatibleFilmStocks: [FilmStock] {
@@ -170,6 +171,9 @@ public final class CameraViewModel {
     }
 
     public var activeStockOrSimulationLabel: String {
+        if isNormalModeEnabled {
+            return "NORMAL · NEUTRAL"
+        }
         if let recipe = activeRecipe {
             if let fuji = recipe.fujifilmSettings {
                 return "\(fuji.filmSimulation.shortCode) · \(recipe.name.uppercased())"
@@ -216,6 +220,7 @@ public final class CameraViewModel {
         await cameraService.updateActiveProfile(activeCamera)
         await cameraService.updateActiveFilmStock(activeFilmStock)
         await cameraService.updateActiveRecipe(activeRecipe)
+        await cameraService.updateNormalMode(isNormalModeEnabled)
 
         if authorizationStatus == .authorized {
             await startCameraSession()
@@ -296,6 +301,9 @@ public final class CameraViewModel {
     }
 
     private var hardwareExposureBiasDelta: Float {
+        if isNormalModeEnabled {
+            return Float(exposureBiasEV)
+        }
         let baselineEV = Double(activeRecipe?.exposure ?? activeFilmStock?.toneResponse.exposureEV ?? activeCamera.toneResponse.exposureEV)
         return Float(exposureBiasEV - baselineEV)
     }
@@ -311,6 +319,7 @@ public final class CameraViewModel {
             await cameraService.updateActiveProfile(activeCamera)
             await cameraService.updateActiveFilmStock(activeFilmStock)
             await cameraService.updateActiveRecipe(activeRecipe)
+            await cameraService.updateNormalMode(isNormalModeEnabled)
             try? await cameraService.setExposureBias(hardwareExposureBiasDelta)
         } catch let error as GrainyError {
             switch error {
@@ -347,6 +356,46 @@ public final class CameraViewModel {
         !subscriptionState.canAccessSimulation(simulation)
     }
 
+    /// Switches into true neutral Normal Mode: disables all creative film effects, resets exposure bias
+    /// cleanly to 0.0 EV, and routes live preview & still capture strictly through Stage A technical color management.
+    public func selectNormalMode(ignoreRollLock: Bool = false) {
+        if !ignoreRollLock, let roll = activeFilmRoll {
+            statusNotice = "Roll \"\(roll.title)\" is loaded. Finish or unload the roll to shoot in Normal mode."
+            return
+        }
+
+        isNormalModeEnabled = true
+        activeRecipe = nil
+        activeFilmStock = nil
+        dateStampStyle = .none
+        exposureBiasEV = 0.0
+        isQuickControlDrawerVisible = false
+        statusNotice = nil
+
+        let service = cameraService
+        let analytics = analyticsService
+        let isRunning = (sessionState == .running)
+
+        Task {
+            await service.updateNormalMode(true)
+            await service.updateActiveFilmStock(nil)
+            await service.updateActiveRecipe(nil)
+            if isRunning {
+                try? await service.setExposureBias(0.0)
+            }
+            await analytics.track(event: "normal_mode_selected", parameters: [:])
+        }
+    }
+
+    /// Toggles between neutral Normal Mode and the currently selected film camera without exposure drift.
+    public func toggleNormalMode() {
+        if isNormalModeEnabled {
+            selectCamera(activeCamera, ignoreRollLock: true)
+        } else {
+            selectNormalMode()
+        }
+    }
+
     public func selectCamera(_ profile: CameraProfile, ignoreRollLock: Bool = false) {
         if !ignoreRollLock, let roll = activeFilmRoll, roll.cameraID != profile.id {
             statusNotice = "Roll \"\(roll.title)\" is locked to \(roll.cameraDisplayName). Finish or unload the roll to switch cameras."
@@ -357,6 +406,7 @@ public final class CameraViewModel {
             return
         }
 
+        isNormalModeEnabled = false
         activeCamera = profile
         activeRecipe = nil
         if !profile.experience.supportsFilmRollSelection {
@@ -382,6 +432,7 @@ public final class CameraViewModel {
         let isRunning = (sessionState == .running)
 
         Task {
+            await service.updateNormalMode(false)
             await service.updateActiveProfile(profile)
             await service.updateActiveFilmStock(stock)
             await service.updateActiveRecipe(nil)
@@ -411,17 +462,25 @@ public final class CameraViewModel {
             }
         }
 
+        isNormalModeEnabled = false
         activeFilmStock = stock
         activeRecipe = nil
+        exposureBiasEV = Double(stock?.toneResponse.exposureEV ?? activeCamera.toneResponse.exposureEV)
         settingsStore.settings.lastSelectedFilmStockID = stock?.id
         statusNotice = stock.map { "Loaded \($0.name) (\($0.isoLabel)) into \(activeCamera.displayName)." }
 
         let service = cameraService
         let analytics = analyticsService
         let stockID = stock?.id ?? "native"
+        let ev = hardwareExposureBiasDelta
+        let isRunning = (sessionState == .running)
         Task {
+            await service.updateNormalMode(false)
             await service.updateActiveFilmStock(stock)
             await service.updateActiveRecipe(nil)
+            if isRunning {
+                try? await service.setExposureBias(ev)
+            }
             await analytics.track(event: "film_stock_loaded", parameters: ["stock_id": stockID])
         }
     }
@@ -439,6 +498,7 @@ public final class CameraViewModel {
             }
         }
 
+        isNormalModeEnabled = false
         activeSimulation = simulation
         settingsStore.settings.lastSelectedSimulationRaw = simulation.rawValue
 
@@ -449,14 +509,21 @@ public final class CameraViewModel {
         recipe.name = simulation.displayName
         activeRecipe = recipe
         activeFilmStock = nil
+        exposureBiasEV = Double(recipe.exposure)
         statusNotice = nil
 
         let service = cameraService
         let analytics = analyticsService
         let simID = simulation.rawValue
+        let ev = hardwareExposureBiasDelta
+        let isRunning = (sessionState == .running)
         Task {
+            await service.updateNormalMode(false)
             await service.updateActiveFilmStock(nil)
             await service.updateActiveRecipe(recipe)
+            if isRunning {
+                try? await service.setExposureBias(ev)
+            }
             await analytics.track(event: "simulation_selected", parameters: ["simulation": simID])
         }
     }
@@ -468,11 +535,13 @@ public final class CameraViewModel {
         mutate(&fuji)
         recipe.fujifilmSettings = fuji
         recipe.updatedAt = Date()
+        isNormalModeEnabled = false
         activeSimulation = fuji.filmSimulation
         activeRecipe = recipe
 
         let service = cameraService
         Task {
+            await service.updateNormalMode(false)
             await service.updateActiveRecipe(recipe)
         }
     }
@@ -492,6 +561,7 @@ public final class CameraViewModel {
             return
         }
 
+        isNormalModeEnabled = false
         activeCamera = baseProfile
         activeRecipe = recipe
         activeFilmStock = nil
@@ -512,6 +582,7 @@ public final class CameraViewModel {
         let isRunning = (sessionState == .running)
 
         Task {
+            await service.updateNormalMode(false)
             await service.updateActiveProfile(baseProfile)
             await service.updateActiveFilmStock(nil)
             await service.updateActiveRecipe(recipe)
@@ -696,18 +767,29 @@ public final class CameraViewModel {
 
         do {
             let originalPayload = try await cameraService.capturePhoto(request)
-            let processedPayload = try await simulationService.renderFinalPhoto(
-                from: originalPayload,
-                profile: activeCamera,
-                filmStock: activeFilmStock,
-                recipe: activeRecipe,
-                aspectRatio: aspectRatio,
-                dateStampOverride: dateStampStyle
-            )
+            let processedPayload: CapturedPhotoPayload
+            if isNormalModeEnabled {
+                processedPayload = try await simulationService.renderNormalFinalPhoto(
+                    from: originalPayload,
+                    aspectRatio: aspectRatio,
+                    dateStampOverride: dateStampStyle
+                )
+            } else {
+                processedPayload = try await simulationService.renderFinalPhoto(
+                    from: originalPayload,
+                    profile: activeCamera,
+                    filmStock: activeFilmStock,
+                    recipe: activeRecipe,
+                    aspectRatio: aspectRatio,
+                    dateStampOverride: dateStampStyle
+                )
+            }
 
-            let rollForCapture = activeFilmRoll
+            let rollForCapture = isNormalModeEnabled ? nil : activeFilmRoll
             let nextFrameNumber = rollForCapture.map { $0.capturedCount + 1 }
-            let resolvedSimulationName: String? = if let fuji = activeRecipe?.fujifilmSettings {
+            let resolvedSimulationName: String? = if isNormalModeEnabled {
+                "Normal (Neutral)"
+            } else if let fuji = activeRecipe?.fujifilmSettings {
                 fuji.filmSimulation.displayName
             } else if isDigitalSimulationMode {
                 activeSimulation.displayName
@@ -719,12 +801,12 @@ public final class CameraViewModel {
                 originalPayload: originalPayload,
                 processedPayload: processedPayload,
                 camera: activeCamera,
-                recipe: activeRecipe,
+                recipe: isNormalModeEnabled ? nil : activeRecipe,
                 aspectRatio: aspectRatio,
                 saveOriginal: settingsStore.settings.saveOriginalPhotos,
                 filmRollID: rollForCapture?.id,
                 frameNumber: nextFrameNumber,
-                filmStock: activeFilmStock,
+                filmStock: isNormalModeEnabled ? nil : activeFilmStock,
                 simulationName: resolvedSimulationName
             )
 
@@ -752,18 +834,18 @@ public final class CameraViewModel {
             statusNotice = nil
 
             // Analog tactile feedback: realistic film advance animation + flash capacitor recharge cue
-            if isAnalogFilmMode || activeCamera.experience.shootingMode == .instant {
+            if !isNormalModeEnabled, isAnalogFilmMode || activeCamera.experience.shootingMode == .instant {
                 triggerFilmAdvanceFeedback()
             }
-            if request.flashMode == .on && (activeCamera.category == .disposable || activeCamera.experience.shootingMode == .instant || activeCamera.experience.bodyStyle == .retroFlash) {
+            if !isNormalModeEnabled, request.flashMode == .on && (activeCamera.category == .disposable || activeCamera.experience.shootingMode == .instant || activeCamera.experience.bodyStyle == .retroFlash) {
                 triggerFlashRechargeFeedback()
             }
 
             let analytics = analyticsService
-            let cameraID = activeCamera.id
+            let cameraID = isNormalModeEnabled ? "normal" : activeCamera.id
             let ratio = aspectRatio.displayLabel
             let flash = request.flashMode.displayLabel
-            let stockID = activeFilmStock?.id ?? "none"
+            let stockID = isNormalModeEnabled ? "none" : (activeFilmStock?.id ?? "none")
             Task {
                 await analytics.track(
                     event: "photo_captured",

@@ -25,7 +25,7 @@ struct CameraCalibrationMatrixView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: GrainySpacing.lg) {
                     EditorialSectionHeader(
-                        kicker: "SENSITOMETRIC MATRIX · 5 LAUNCH CAMERAS",
+                        kicker: "SENSITOMETRIC MATRIX · \(viewModel.launchCameras.count) CAMERAS",
                         title: "Camera Calibration Lookbook",
                         trailingLabel: viewModel.selectedScene.shortLabel,
                         isDark: true
@@ -88,20 +88,32 @@ struct CameraCalibrationMatrixView: View {
                 ForEach(CalibrationSceneKind.allCases) { scene in
                     let isSelected = viewModel.selectedScene == scene
                     Button {
-                        viewModel.selectScene(scene)
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            viewModel.selectScene(scene)
+                        }
                     } label: {
-                        Text(scene.displayName.uppercased())
-                            .font(GrainyTypography.instrumentSmall)
-                            .tracking(0.8)
-                            .foregroundStyle(isSelected ? GrainyColors.charcoalPrimary : GrainyColors.etchedSilver)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
-                            .background(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.charcoalElevated)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                        HStack(spacing: 6) {
+                            if isSelected {
+                                Circle()
+                                    .fill(GrainyColors.meterAmber)
+                                    .frame(width: 5, height: 5)
+                            }
+                            Text(scene.displayName)
+                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .default))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.80))
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(
+                            Capsule()
+                                .fill(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(isSelected ? Color.clear : Color.white.opacity(0.08), lineWidth: 0.5)
+                        )
                     }
                     .buttonStyle(.plain)
                 }

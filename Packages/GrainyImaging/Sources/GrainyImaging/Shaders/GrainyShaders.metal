@@ -3,9 +3,20 @@ using namespace metal;
 
 // ============================================================================
 // GRAINY — Custom Metal Compute Kernels for Extended Linear Display P3 Imaging
+// Separated into:
+//   A. Technical Color Management (SDR/HDR headroom guard — bit-exact on SDR)
+//   B. Creative Film Simulation (color science, tone curve, bloom/halation, optics, grain)
 // All spatial parameters are resolution-independent (normalized to image short edge)
 // and tile-aware via fullExtent + outputOrigin + inputOrigin for seamless 48MP renders.
 // ============================================================================
+
+struct TechnicalSDRGuardUniforms {
+    float inputOriginX;
+    float inputMaxY;
+    float outputOriginX;
+    float outputMaxY;
+    float hdrHeadroom; // <= 1.01 -> exact SDR passthrough; > 1.01 -> smooth highlight shoulder
+};
 
 struct ColorToneUniforms {
     // Tile & full-image geometry
@@ -71,6 +82,15 @@ struct HighlightExtractUniforms {
     float tintG;
     float tintB;
     float intensity;
+};
+
+struct GlowCompositeUniforms {
+    float baseOriginX;
+    float baseMaxY;
+    float glowOriginX;
+    float glowMaxY;
+    float outputOriginX;
+    float outputMaxY;
 };
 
 struct LensOpticsUniforms {
@@ -151,17 +171,20 @@ static inline float compressHighlightShoulder(float x, float knee, float rolloff
     return mix(x, compressed, clamp(rolloff, 0.0f, 1.0f));
 }
 
-// Monotonic-safe Catmull-Rom interpolation across 5 equally spaced control points [0, 0.25, 0.5, 0.75, 1.0]
+// Monotonic-safe Catmull-Rom interpolation across 5 equally spaced control points [0, 0.25, 0.5, 0.75, 1.0].
+// Boundary points are linearly extrapolated so an identity [0, 0.25, 0.5, 0.75, 1.0] curve
+// evaluates as an exact linear identity without bowing upper highlights toward white.
 static inline float evalToneCurve5(float x, float y0, float y1, float y2, float y3, float y4) {
-    float t = clamp(x, 0.0f, 1.0f) * 4.0f;
+    float cx = clamp(x, 0.0f, 1.0f);
+    float t = cx * 4.0f;
     int seg = clamp(int(floor(t)), 0, 3);
     float u = t - float(seg);
 
     float pts[5] = { y0, y1, y2, y3, y4 };
-    float p0 = pts[max(seg - 1, 0)];
     float p1 = pts[seg];
-    float p2 = pts[min(seg + 1, 4)];
-    float p3 = pts[min(seg + 2, 4)];
+    float p2 = pts[seg + 1];
+    float p0 = (seg == 0) ? (2.0f * p1 - p2) : pts[seg - 1];
+    float p3 = (seg == 3) ? (2.0f * p2 - p1) : pts[seg + 2];
 
     float m1 = 0.5f * (p2 - p0);
     float m2 = 0.5f * (p3 - p1);
@@ -173,7 +196,7 @@ static inline float evalToneCurve5(float x, float y0, float y1, float y2, float 
     float h01 = -2.0f * u3 + 3.0f * u2;
     float h11 = u3 - u2;
 
-    return clamp(h00 * p1 + h10 * m1 + h01 * p2 + h11 * m2, 0.0f, 1.15f);
+    return clamp(h00 * p1 + h10 * m1 + h01 * p2 + h11 * m2, 0.0f, 1.0f);
 }
 
 // Fast 2D hash & smooth value noise for procedural silver-halide grain and CCD noise
@@ -194,6 +217,65 @@ static inline float valueNoise2D(float2 p, float seed) {
     float d = hash21(i + float2(1.0f, 1.0f), seed);
 
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// ============================================================================
+// TECHNICAL KERNEL: Neutral SDR / HDR Headroom Guard (Stage A)
+// - Strictly preserves SDR [0.0 ... 1.0] pixels untouched when hdrHeadroom <= 1.01
+// - Smoothly tone-maps extended HDR pixels (> 1.0 linear) without clipping to flat white
+// ============================================================================
+kernel void grainy_technical_sdr_guard_kernel(
+    texture2d<float, access::read> inTex [[texture(0)]],
+    texture2d<float, access::write> outTex [[texture(1)]],
+    constant TechnicalSDRGuardUniforms &u [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    if (gid.x >= outTex.get_width() || gid.y >= outTex.get_height()) {
+        return;
+    }
+
+    int2 inCoord = int2(
+        int(round(u.outputOriginX - u.inputOriginX)) + int(gid.x),
+        int(round(u.inputMaxY - u.outputMaxY)) + int(gid.y)
+    );
+    inCoord.x = clamp(inCoord.x, 0, int(inTex.get_width()) - 1);
+    inCoord.y = clamp(inCoord.y, 0, int(inTex.get_height()) - 1);
+
+    float4 src = inTex.read(uint2(inCoord));
+    float3 rgb = max(src.rgb, float3(0.0f));
+
+    if (u.hdrHeadroom <= 1.01f) {
+        // Pure SDR path: only protect isolated out-of-gamut / >1.0 linear spikes softly,
+        // leaving all valid [0.0 ... 1.0] SDR pixels mathematically untouched.
+        float peak = max(rgb.r, max(rgb.g, rgb.b));
+        if (peak <= 1.0f) {
+            outTex.write(float4(rgb, src.a), gid);
+            return;
+        }
+        float excess = peak - 1.0f;
+        float compressed = 1.0f - 0.04f * exp(-excess * 4.0f);
+        // Scale down gently to 1.0 ceiling preserving hue ratios
+        rgb *= (min(1.0f, compressed) / peak);
+        outTex.write(float4(rgb, src.a), gid);
+        return;
+    }
+
+    // Extended HDR-to-SDR smooth shoulder compression starting at knee = 0.82 linear,
+    // preserving midtones & shadows [0.0 ... 0.82] 1:1 while rolling off [0.82 ... hdrHeadroom] into [0.82 ... 1.0].
+    float peak = max(rgb.r, max(rgb.g, rgb.b));
+    const float knee = 0.82f;
+    if (peak > knee) {
+        float range = max(u.hdrHeadroom - knee, 0.25f);
+        float t = (peak - knee) / range;
+        float shoulder = knee + (1.0f - knee) * (1.0f - exp(-t * 2.2f)) / (1.0f - exp(-2.2f));
+        float target = min(shoulder, 1.0f);
+        float scale = target / max(peak, 1e-5f);
+        float desat = clamp((peak - 1.0f) * 0.25f, 0.0f, 0.35f);
+        float luma = dot(rgb * scale, kP3Luma);
+        rgb = mix(rgb * scale, float3(luma), desat);
+    }
+
+    outTex.write(float4(rgb, src.a), gid);
 }
 
 // ============================================================================
@@ -234,12 +316,20 @@ kernel void grainy_color_tone_kernel(
 
     // 3. Linear highlight shoulder compression (creamy film shoulder vs crisp CCD / DR200 / DR400)
     float lumaLin = dot(rgb, kP3Luma);
-    if (lumaLin > u.highlightKnee) {
+    if (lumaLin > u.highlightKnee && u.highlightRolloff > 0.001f) {
         float compressedLuma = compressHighlightShoulder(lumaLin, u.highlightKnee, u.highlightRolloff);
         float ratio = compressedLuma / max(lumaLin, 1e-5f);
         float3 scaled = rgb * ratio;
         float desatAmt = clamp((lumaLin - u.highlightKnee) * 0.45f * u.highlightRolloff, 0.0f, 0.55f);
         rgb = mix(scaled, float3(compressedLuma), desatAmt);
+    }
+
+    // Softly retain any remaining linear highlight peak > 1.0 before perceptual curve evaluation
+    float peakLin = max(rgb.r, max(rgb.g, rgb.b));
+    if (peakLin > 1.0f) {
+        float excess = peakLin - 1.0f;
+        float softPeak = 0.94f + 0.06f * (1.0f - exp(-(excess + 0.06f) / 0.18f));
+        rgb *= (softPeak / peakLin);
     }
 
     // 4. Perceptual characteristic curve, contrast, shadow lift & Fujifilm Highlight/Shadow Tone
@@ -264,7 +354,7 @@ kernel void grainy_color_tone_kernel(
     float effectiveContrast = u.contrast * (1.0f + u.clarity * 0.14f);
     p = (p - 0.5f) * effectiveContrast + 0.5f;
 
-    // 5-point characteristic film curve
+    // 5-point characteristic film curve (boundary-extrapolated Catmull-Rom)
     p.r = evalToneCurve5(p.r, u.curve0, u.curve1, u.curve2, u.curve3, u.curve4);
     p.g = evalToneCurve5(p.g, u.curve0, u.curve1, u.curve2, u.curve3, u.curve4);
     p.b = evalToneCurve5(p.b, u.curve0, u.curve1, u.curve2, u.curve3, u.curve4);
@@ -277,7 +367,6 @@ kernel void grainy_color_tone_kernel(
 
     if (u.colorChromeStrength > 0.01f && chroma > 0.08f) {
         float highSatMask = smoothstep(0.18f, 0.65f, chroma) * smoothstep(0.12f, 0.85f, lumaP);
-        // Deepens luminance of highly saturated reds/oranges/greens while enriching tonal separation
         float darken = 1.0f - (u.colorChromeStrength * 0.18f * highSatMask);
         p *= darken;
         lumaP = clamp(dot(p, kP3Luma), 0.0f, 1.0f);
@@ -288,7 +377,7 @@ kernel void grainy_color_tone_kernel(
         float skyMask = blueDominance * smoothstep(0.15f, 0.90f, lumaP);
         float blueDarken = 1.0f - (u.colorChromeBlueStrength * 0.22f * skyMask);
         p *= blueDarken;
-        p.b = min(1.05f, p.b + u.colorChromeBlueStrength * 0.045f * skyMask);
+        p.b = min(1.0f, p.b + u.colorChromeBlueStrength * 0.045f * skyMask);
         lumaP = clamp(dot(p, kP3Luma), 0.0f, 1.0f);
     }
 
@@ -318,14 +407,13 @@ kernel void grainy_color_tone_kernel(
 
     // 8. Monochrome (ACROS / B&W) and Darkroom Sepia toning
     if (u.monochromeWeight > 0.01f) {
-        // Weighted panchromatic silver sensitivity (slightly lifted reds for flattering portraits & sculpted skies)
-        float panLuma = clamp(dot(p, float3(0.30f, 0.59f, 0.11f)), 0.0f, 1.15f);
+        float panLuma = clamp(dot(p, float3(0.30f, 0.59f, 0.11f)), 0.0f, 1.0f);
         float3 mono = float3(panLuma);
         if (u.sepiaAmount > 0.01f) {
             float3 sepiaColor = float3(
-                min(1.12f, panLuma * 1.09f + 0.030f),
-                min(1.08f, panLuma * 0.99f + 0.012f),
-                max(0.0f,  panLuma * 0.82f - 0.015f)
+                min(1.0f, panLuma * 1.09f + 0.030f),
+                min(1.0f, panLuma * 0.99f + 0.012f),
+                max(0.0f, panLuma * 0.82f - 0.015f)
             );
             mono = mix(mono, sepiaColor, clamp(u.sepiaAmount, 0.0f, 1.0f));
         }
@@ -337,12 +425,13 @@ kernel void grainy_color_tone_kernel(
         p = u.fadeBlackPoint + p * (1.0f - u.fadeBlackPoint);
     }
 
-    float3 outLinear = perceptualToLinear3(clamp(p, 0.0f, 1.15f));
+    float3 outLinear = perceptualToLinear3(clamp(p, 0.0f, 1.0f));
     outTex.write(float4(outLinear, src.a), gid);
 }
 
 // ============================================================================
 // KERNEL 2: Linear Specular Highlight Extraction for Halation & Diffusion Bloom
+// Writes alpha = 0.0f so emission buffers never corrupt downstream premultiplied alpha.
 // ============================================================================
 kernel void grainy_highlight_extract_kernel(
     texture2d<float, access::read> inTex [[texture(0)]],
@@ -372,7 +461,55 @@ kernel void grainy_highlight_extract_kernel(
     contribution = max(contribution, 0.0f);
 
     float3 glow = rgb * contribution * float3(u.tintR, u.tintG, u.tintB) * u.intensity;
-    outTex.write(float4(glow, 1.0f), gid);
+    outTex.write(float4(glow, 0.0f), gid);
+}
+
+// ============================================================================
+// KERNEL 2B: Highlight-Preserving Glow Composite (Halation & Optical Bloom)
+// Uses energy-bounded soft-screen attenuation so luminous halation & bloom
+// preserve bright highlight detail instead of blowing out into flat pure white.
+// ============================================================================
+kernel void grainy_glow_composite_kernel(
+    texture2d<float, access::read> baseTex [[texture(0)]],
+    texture2d<float, access::read> glowTex [[texture(1)]],
+    texture2d<float, access::write> outTex [[texture(2)]],
+    constant GlowCompositeUniforms &u [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    if (gid.x >= outTex.get_width() || gid.y >= outTex.get_height()) {
+        return;
+    }
+
+    int2 baseCoord = int2(
+        int(round(u.outputOriginX - u.baseOriginX)) + int(gid.x),
+        int(round(u.baseMaxY - u.outputMaxY)) + int(gid.y)
+    );
+    baseCoord.x = clamp(baseCoord.x, 0, int(baseTex.get_width()) - 1);
+    baseCoord.y = clamp(baseCoord.y, 0, int(baseTex.get_height()) - 1);
+
+    int2 glowCoord = int2(
+        int(round(u.outputOriginX - u.glowOriginX)) + int(gid.x),
+        int(round(u.glowMaxY - u.outputMaxY)) + int(gid.y)
+    );
+    glowCoord.x = clamp(glowCoord.x, 0, int(glowTex.get_width()) - 1);
+    glowCoord.y = clamp(glowCoord.y, 0, int(glowTex.get_height()) - 1);
+
+    float4 baseSrc = baseTex.read(uint2(baseCoord));
+    float3 base = max(baseSrc.rgb, float3(0.0f));
+    float3 glow = max(glowTex.read(uint2(glowCoord)).rgb, float3(0.0f));
+
+    // Damp additive glow proportionally over already-bright highlights so clouds/skin/walls never clip flat white
+    float3 headroomAtten = clamp(1.0f - base * 0.72f, 0.12f, 1.0f);
+    float3 combined = base + glow * headroomAtten;
+
+    float peak = max(combined.r, max(combined.g, combined.b));
+    if (peak > 0.96f) {
+        float excess = peak - 0.96f;
+        float rolled = 0.96f + 0.04f * (1.0f - exp(-excess / 0.08f));
+        combined *= (rolled / peak);
+    }
+
+    outTex.write(float4(combined, baseSrc.a), gid);
 }
 
 // ============================================================================
@@ -439,13 +576,13 @@ kernel void grainy_lens_optics_kernel(
     // 3. Direct xenon flash inverse-square foreground punch & peripheral dropoff
     if (u.flashFalloffStrength > 0.01f) {
         float centerPop = exp(-radialSq * 1.15f);
-        float flashGain = mix(1.0f - u.flashFalloffStrength * 0.34f, 1.0f + u.flashFalloffStrength * 0.24f, centerPop);
+        float flashGain = mix(1.0f - u.flashFalloffStrength * 0.34f, 1.0f + u.flashFalloffStrength * 0.20f, centerPop);
         rgb *= flashGain;
 
         if (u.flashSpecularBoost > 0.01f) {
             float luma = dot(rgb, kP3Luma);
             float specMask = smoothstep(0.55f, 0.95f, luma) * centerPop;
-            rgb += rgb * (specMask * u.flashSpecularBoost * 0.35f);
+            rgb += rgb * (specMask * u.flashSpecularBoost * 0.25f);
         }
     }
 
@@ -468,7 +605,8 @@ kernel void grainy_lens_optics_kernel(
         float cornerBleed = exp(-(cx * cx)) * exp(-(cy * cy)) * 0.55f;
         float leakMask = clamp(edgeHinge + cornerBleed, 0.0f, 1.0f) * clamp(u.lightLeakIntensity, 0.0f, 1.0f);
         float3 leakColor = float3(u.lightLeakR, u.lightLeakG, u.lightLeakB);
-        rgb += leakColor * (leakMask * 0.42f);
+        float3 headroomAtten = clamp(1.0f - rgb * 0.65f, 0.15f, 1.0f);
+        rgb += leakColor * (leakMask * 0.40f) * headroomAtten;
     }
 
     outTex.write(float4(max(rgb, float3(0.0f)), centerSample.a), gid);
@@ -545,6 +683,6 @@ kernel void grainy_grain_noise_kernel(
         p += float3(lumaNoise) + chromaNoise;
     }
 
-    float3 outLinear = perceptualToLinear3(clamp(p, 0.0f, 1.15f));
+    float3 outLinear = perceptualToLinear3(clamp(p, 0.0f, 1.0f));
     outTex.write(float4(outLinear, src.a), gid);
 }

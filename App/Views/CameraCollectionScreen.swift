@@ -405,8 +405,8 @@ struct CameraCollectionScreen: View {
                     inspectedCamera = profile
                 } label: {
                     Text(L10n.t("DETAILS", vi: "CHI TIẾT", language: language))
-                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                        .tracking(0.8)
+                        .font(.system(size: 12, weight: .medium, design: .default))
+                        .tracking(0.6)
                         .foregroundStyle(GrainyColors.warmWhite.opacity(0.82))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)

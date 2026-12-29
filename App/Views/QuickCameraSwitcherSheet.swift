@@ -134,8 +134,12 @@ struct QuickCameraSwitcherSheet: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
+                    if title == CameraCollectionGroup.digital.displayName {
+                        normalNeutralCameraTile
+                    }
+
                     ForEach(cameras) { profile in
-                        let isSelected = (profile.id == viewModel.activeCamera.id && viewModel.activeRecipe == nil)
+                        let isSelected = (!viewModel.isNormalModeEnabled && profile.id == viewModel.activeCamera.id && viewModel.activeRecipe == nil)
                         let isLocked = viewModel.isCameraLocked(profile)
                         DazzCameraTile(
                             profile: profile,
@@ -305,10 +309,10 @@ struct QuickCameraSwitcherSheet: View {
             // Bottom row: Active camera caption + signature circular dismiss chevron
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.activeCamera.displayName)
+                    Text(viewModel.isNormalModeEnabled ? "Normal" : viewModel.activeCamera.displayName)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(GrainyColors.warmWhite)
-                    Text(viewModel.activeCamera.subtitle)
+                    Text(viewModel.isNormalModeEnabled ? "True neutral color-managed camera · zero filters" : viewModel.activeCamera.subtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(GrainyColors.etchedSilver)
                         .lineLimit(1)
@@ -333,6 +337,52 @@ struct QuickCameraSwitcherSheet: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
         }
+    }
+
+    private var normalNeutralCameraTile: some View {
+        let isSelected = viewModel.isNormalModeEnabled
+        return Button {
+            GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
+            viewModel.selectNormalMode()
+            dismiss()
+        } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(GrainyColors.charcoalElevated)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(
+                                    isSelected ? GrainyColors.warmWhite.opacity(0.65) : Color.white.opacity(0.14),
+                                    lineWidth: isSelected ? 1.25 : 0.8
+                                )
+                        )
+
+                    VStack(spacing: 3) {
+                        Image(systemName: "camera.aperture")
+                            .font(.system(size: 22, weight: .light))
+                            .foregroundStyle(GrainyColors.warmWhite)
+                        Text("0 EV")
+                            .font(.system(size: 8, weight: .medium, design: .monospaced))
+                            .foregroundStyle(GrainyColors.etchedSilver)
+                    }
+                }
+                .frame(width: 74, height: 54)
+
+                Text("Normal")
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.9))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3.5)
+                    .background(isSelected ? GrainyColors.warmWhite : Color.clear)
+                    .clipShape(Capsule())
+                    .lineLimit(1)
+            }
+            .frame(width: 82)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Normal neutral camera mode")
     }
 
     private func circularHardwareToggle<Icon: View>(

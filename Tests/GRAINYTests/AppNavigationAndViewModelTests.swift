@@ -145,4 +145,17 @@ final class AppNavigationAndViewModelTests: XCTestCase {
         XCTAssertEqual(stocks.filter { FilmBrandFilter.ilford.matches($0) }.count, 2)
         XCTAssertEqual(stocks.filter { FilmBrandFilter.experimental.matches($0) }.count, 6)
     }
+
+    func testRecipeEditorLocalizationCoversAllScenesAndGroupsInEnglishAndVietnamese() {
+        for scene in CalibrationSceneKind.allCases {
+            XCTAssertFalse(L10n.calibrationSceneLabel(scene, language: .english).isEmpty)
+            XCTAssertFalse(L10n.calibrationSceneLabel(scene, language: .vietnamese).isEmpty)
+        }
+        for group in LabParameterGroup.allCases {
+            XCTAssertFalse(L10n.labGroupTitle(group, language: .english).isEmpty)
+            XCTAssertFalse(L10n.labGroupTitle(group, language: .vietnamese).isEmpty)
+        }
+        XCTAssertEqual(L10n.calibrationSceneLabel(.goldenHour, language: .english), "Golden")
+        XCTAssertEqual(L10n.calibrationSceneLabel(.goldenHour, language: .vietnamese), "Hoàng hôn")
+    }
 }

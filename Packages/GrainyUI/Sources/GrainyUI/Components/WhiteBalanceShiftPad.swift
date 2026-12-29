@@ -19,11 +19,11 @@ public struct WhiteBalanceShiftPad: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("WB SHIFT (RED/CYAN × BLUE/YELLOW)")
-                    .font(GrainyTypography.instrumentSmall)
-                    .tracking(0.8)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("WHITE BALANCE SHIFT")
+                    .font(GrainyTypography.sectionKicker)
+                    .tracking(0.6)
                     .foregroundStyle(GrainyColors.etchedSilver)
 
                 Spacer()
@@ -34,17 +34,19 @@ public struct WhiteBalanceShiftPad: View {
                     .foregroundStyle(GrainyColors.meterAmber)
 
                 if redShift != 0 || blueShift != 0 {
-                    Button("0") {
+                    Button {
                         GrainyHaptics.dialTick(enabled: hapticsEnabled)
                         redShift = 0
                         blueShift = 0
+                    } label: {
+                        Text("0")
+                            .font(GrainyTypography.instrumentSmall)
+                            .foregroundStyle(GrainyColors.ivoryPrimary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(GrainyColors.charcoalElevated)
+                            .clipShape(Capsule())
                     }
-                    .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(GrainyColors.ivoryPrimary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(GrainyColors.anodizedMetal)
-                    .clipShape(RoundedRectangle(cornerRadius: 3))
                     .buttonStyle(.plain)
                 }
             }
@@ -120,9 +122,9 @@ public struct WhiteBalanceShiftPad: View {
                         .position(x: normX * size, y: normY * size)
                 }
                 .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
                 .overlay(
-                    RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                    RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
                         .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
                 )
                 .position(x: originX + size * 0.5, y: originY + size * 0.5)

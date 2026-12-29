@@ -37,7 +37,7 @@ struct CameraScreen: View {
     }
 
     private var isCCDMode: Bool {
-        viewModel.activeCamera.category == .ccdDigital
+        !viewModel.isNormalModeEnabled && viewModel.activeCamera.category == .ccdDigital
     }
 
     var body: some View {
@@ -205,6 +205,7 @@ struct CameraScreen: View {
             CameraLabScreen(
                 viewModel: makeLabViewModel(),
                 hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                language: lang,
                 onUseRecipeInCamera: { recipe in
                     viewModel.selectCustomRecipe(recipe)
                 },
@@ -281,13 +282,17 @@ struct CameraScreen: View {
         HStack(spacing: 10) {
             Button {
                 GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                viewModel.isCameraSpecsPresented = true
+                if viewModel.isNormalModeEnabled {
+                    viewModel.isCameraSwitcherPresented = true
+                } else {
+                    viewModel.isCameraSpecsPresented = true
+                }
             } label: {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(GrainyColors.fromHex(viewModel.activeCamera.experience.accentHex))
+                        .fill(viewModel.isNormalModeEnabled ? GrainyColors.warmWhite : GrainyColors.fromHex(viewModel.activeCamera.experience.accentHex))
                         .frame(width: 6, height: 6)
-                    Text(viewModel.activeCamera.displayName)
+                    Text(viewModel.isNormalModeEnabled ? "NORMAL" : viewModel.activeCamera.displayName)
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .tracking(1.0)
                         .foregroundStyle(GrainyColors.warmWhite)
@@ -298,8 +303,12 @@ struct CameraScreen: View {
 
             Spacer(minLength: 6)
 
-            // Quiet adaptive telemetry readout (Digital ISO/Shutter vs Analog Stock/Roll vs CCD Mode)
-            if viewModel.isDigitalSimulationMode {
+            // Quiet adaptive telemetry readout (Normal Neutral vs Digital ISO/Shutter vs Analog Stock/Roll vs CCD Mode)
+            if viewModel.isNormalModeEnabled {
+                Text("NEUTRAL · SDR P3")
+                    .font(GrainyTypography.instrumentSmall)
+                    .foregroundStyle(GrainyColors.etchedSilver)
+            } else if viewModel.isDigitalSimulationMode {
                 Text("\(viewModel.activeISODisplayLabel) · \(viewModel.activeCamera.experience.defaultShutterLabel)")
                     .font(GrainyTypography.instrumentSmall)
                     .monospacedDigit()
@@ -320,6 +329,24 @@ struct CameraScreen: View {
                     .monospacedDigit()
                     .foregroundStyle(GrainyColors.etchedSilver)
             }
+
+            // Quick 1-tap Normal (Neutral) toggle pill
+            Button {
+                GrainyHaptics.cameraSwitch(enabled: settingsStore.settings.shutterHapticsEnabled)
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    viewModel.toggleNormalMode()
+                }
+            } label: {
+                Text("NORM")
+                    .font(GrainyTypography.instrumentSmall)
+                    .foregroundStyle(viewModel.isNormalModeEnabled ? GrainyColors.warmBlack : GrainyColors.etchedSilver)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3.5)
+                    .background(viewModel.isNormalModeEnabled ? GrainyColors.warmWhite : Color.white.opacity(0.08))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(viewModel.isNormalModeEnabled ? "Normal neutral mode active" : "Switch to Normal neutral mode")
 
             // Aspect ratio subtle tap
             Button {
@@ -398,10 +425,12 @@ struct CameraScreen: View {
 
             // Center cluster: Mode/Sim/WB pill + Focal Length circle + Exposure Compensation pill
             HStack(spacing: 7) {
-                // Active Simulation / Film Stock / WB pill (highlighted in crisp warm white when active)
+                // Active Simulation / Film Stock / Normal pill
                 Button {
                     GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                    if viewModel.isDigitalSimulationMode {
+                    if viewModel.isNormalModeEnabled {
+                        viewModel.isCameraSwitcherPresented = true
+                    } else if viewModel.isDigitalSimulationMode {
                         withAnimation(.easeInOut(duration: 0.18)) {
                             viewModel.isQuickControlDrawerVisible.toggle()
                             if viewModel.isQuickControlDrawerVisible {
@@ -414,9 +443,12 @@ struct CameraScreen: View {
                         viewModel.cycleDateStampStyle()
                     }
                 } label: {
-                    DazzViewfinderPill(isActive: viewModel.isQuickControlDrawerVisible || viewModel.isDigitalSimulationMode) {
+                    DazzViewfinderPill(isActive: viewModel.isNormalModeEnabled || viewModel.isQuickControlDrawerVisible || viewModel.isDigitalSimulationMode) {
                         HStack(spacing: 4) {
-                            if viewModel.isDigitalSimulationMode {
+                            if viewModel.isNormalModeEnabled {
+                                Text("NORMAL")
+                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            } else if viewModel.isDigitalSimulationMode {
                                 Text(viewModel.activeDigitalFujifilmSettings.filmSimulation.shortCode)
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                             } else if let stock = viewModel.activeFilmStock {
@@ -605,7 +637,7 @@ struct CameraScreen: View {
             ),
             range: Double(viewModel.capabilities.minExposureBias)...Double(viewModel.capabilities.maxExposureBias),
             step: 0.1,
-            defaultValue: Double(viewModel.activeCamera.toneResponse.exposureEV),
+            defaultValue: viewModel.isNormalModeEnabled ? 0.0 : Double(viewModel.activeCamera.toneResponse.exposureEV),
             unitSuffix: "EV",
             isDark: true,
             hapticsEnabled: settingsStore.settings.shutterHapticsEnabled
@@ -800,33 +832,48 @@ struct CameraScreen: View {
             viewModel.isCameraSwitcherPresented = true
         } label: {
             VStack(spacing: 4) {
-                CameraBodyIllustrationView(
-                    style: viewModel.activeCamera.experience.bodyStyle,
-                    accentHex: viewModel.activeCamera.experience.accentHex,
-                    focalLengthMM: viewModel.activeCamera.experience.focalLengthHintMM,
-                    badgeCode: viewModel.activeCamera.experience.filmStockCode,
-                    compact: true
-                )
-                .frame(width: 64, height: 46)
+                if viewModel.isNormalModeEnabled {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(GrainyColors.charcoalPrimary)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(GrainyColors.warmWhite.opacity(0.28), lineWidth: 1.0)
+                            )
+                        Image(systemName: "camera.aperture")
+                            .font(.system(size: 22, weight: .light))
+                            .foregroundStyle(GrainyColors.warmWhite)
+                    }
+                    .frame(width: 58, height: 46)
+                } else {
+                    CameraBodyIllustrationView(
+                        style: viewModel.activeCamera.experience.bodyStyle,
+                        accentHex: viewModel.activeCamera.experience.accentHex,
+                        focalLengthMM: viewModel.activeCamera.experience.focalLengthHintMM,
+                        badgeCode: viewModel.activeCamera.experience.filmStockCode,
+                        compact: true
+                    )
+                    .frame(width: 64, height: 46)
+                }
 
                 Capsule()
-                    .fill(GrainyColors.darkGraphite)
+                    .fill(viewModel.isNormalModeEnabled ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
                     .overlay(
                         Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
                     )
                     .overlay(
-                        Text(viewModel.activeCamera.experience.filmStockCode)
-                            .font(.system(size: 8, weight: .medium, design: .monospaced))
-                            .foregroundStyle(GrainyColors.etchedSilver)
+                        Text(viewModel.isNormalModeEnabled ? "NORMAL" : viewModel.activeCamera.experience.filmStockCode)
+                            .font(.system(size: 8, weight: viewModel.isNormalModeEnabled ? .semibold : .medium, design: .monospaced))
+                            .foregroundStyle(viewModel.isNormalModeEnabled ? GrainyColors.warmBlack : GrainyColors.etchedSilver)
                             .lineLimit(1)
                     )
-                    .frame(width: 44, height: 15)
+                    .frame(width: 48, height: 15)
             }
             .frame(width: 68)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Switch camera, currently \(viewModel.activeCamera.displayName)")
+        .accessibilityLabel(viewModel.isNormalModeEnabled ? "Switch camera, currently Normal neutral mode" : "Switch camera, currently \(viewModel.activeCamera.displayName)")
     }
 
     // MARK: - Viewfinder Surface & Permission Cards
@@ -849,13 +896,13 @@ struct CameraScreen: View {
                 currentZoomFactor: viewModel.currentZoomFactor,
                 minZoomFactor: viewModel.capabilities.minZoomFactor,
                 maxZoomFactor: viewModel.capabilities.maxZoomFactor,
-                showFramelines: settingsStore.settings.showFramelines,
+                showFramelines: viewModel.isNormalModeEnabled ? false : settingsStore.settings.showFramelines,
                 showCompositionGrid: settingsStore.settings.showCompositionGrid,
                 shutterAnimationID: viewModel.shutterAnimationID,
                 useFlashStrobeOnShutter: viewModel.flashMode == .on && viewModel.capabilities.isFlashSupported,
                 isFilmAdvancing: viewModel.isFilmAdvancing,
                 isFlashCharging: viewModel.isFlashCharging,
-                activeSimulationLabel: viewModel.isDigitalSimulationMode ? viewModel.activeSimulation.shortCode : viewModel.activeFilmStock?.code,
+                activeSimulationLabel: viewModel.isNormalModeEnabled ? "NORMAL" : (viewModel.isDigitalSimulationMode ? viewModel.activeSimulation.shortCode : viewModel.activeFilmStock?.code),
                 countdownRemaining: viewModel.countdownRemaining,
                 onFocusTap: { normalizedPoint in
                     GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)

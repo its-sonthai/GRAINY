@@ -75,11 +75,13 @@ public protocol CameraCaptureServicing: Sendable {
     func updateActiveProfile(_ profile: CameraProfile) async
     func updateActiveFilmStock(_ filmStock: FilmStock?) async
     func updateActiveRecipe(_ recipe: CameraRecipe?) async
+    func updateNormalMode(_ isNormalMode: Bool) async
     func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload
 }
 
 public extension CameraCaptureServicing {
     func updateActiveFilmStock(_ filmStock: FilmStock?) async {}
+    func updateNormalMode(_ isNormalMode: Bool) async {}
 }
 
 /// Phase 3+ Core Image & Metal GPU rendering engine boundary.
@@ -101,9 +103,24 @@ public protocol ImageSimulationServicing: Sendable {
         aspectRatio: AspectRatioPreset,
         dateStampOverride: DateStampStyle?
     ) async throws -> CapturedPhotoPayload
+
+    /// Technical color-managed Normal Mode capture: preserves natural exposure, white balance,
+    /// skin tones, and highlight detail with zero creative film effects or filter curves.
+    func renderNormalFinalPhoto(
+        from original: CapturedPhotoPayload,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle?
+    ) async throws -> CapturedPhotoPayload
 }
 
 public extension ImageSimulationServicing {
+    func renderNormalFinalPhoto(
+        from original: CapturedPhotoPayload,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle? = nil
+    ) async throws -> CapturedPhotoPayload {
+        original
+    }
     func renderFinalPhoto(
         from original: CapturedPhotoPayload,
         profile: CameraProfile,

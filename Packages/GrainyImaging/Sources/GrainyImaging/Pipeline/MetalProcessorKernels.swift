@@ -6,6 +6,14 @@ import Metal
 
 // MARK: - Byte-Exact Metal Uniform Structs (strictly 4-byte Float / Int32 fields matching GrainyShaders.metal)
 
+struct TechnicalSDRGuardUniforms {
+    var inputOriginX: Float
+    var inputMaxY: Float
+    var outputOriginX: Float
+    var outputMaxY: Float
+    var hdrHeadroom: Float
+}
+
 struct ColorToneUniforms {
     var inputOriginX: Float
     var inputMaxY: Float
@@ -63,6 +71,15 @@ struct HighlightExtractUniforms {
     var tintG: Float
     var tintB: Float
     var intensity: Float
+}
+
+struct GlowCompositeUniforms {
+    var baseOriginX: Float
+    var baseMaxY: Float
+    var glowOriginX: Float
+    var glowMaxY: Float
+    var outputOriginX: Float
+    var outputMaxY: Float
 }
 
 struct LensOpticsUniforms {
@@ -130,6 +147,50 @@ private func dispatchComputeKernel(
     )
     encoder.dispatchThreadgroups(threadgroups, threadsPerThreadgroup: threadsPerThreadgroup)
     encoder.endEncoding()
+}
+
+// MARK: - Technical Stage A Kernel: Neutral SDR / HDR Headroom Guard
+
+final class TechnicalSDRGuardProcessorKernel: CIImageProcessorKernel {
+    override class func formatForInput(at input: Int32) -> CIFormat { .RGBAh }
+    override class var outputFormat: CIFormat { .RGBAh }
+    override class var outputIsOpaque: Bool { false }
+
+    override class func roi(forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect {
+        outputRect
+    }
+
+    override class func process(
+        with inputs: [any CIImageProcessorInput]?,
+        arguments: [String: Any]?,
+        output: any CIImageProcessorOutput
+    ) throws {
+        guard let input = inputs?.first,
+              let inputTexture = input.metalTexture,
+              let outputTexture = output.metalTexture,
+              let commandBuffer = output.metalCommandBuffer else {
+            throw GrainyError.photoCaptureFailed(reason: "Metal GPU texture unavailable for TechnicalSDRGuardProcessorKernel.")
+        }
+
+        let headroom = (arguments?["hdrHeadroom"] as? Float) ?? 1.0
+        let pipeline = try MetalShaderLibrary.shared.pipeline(for: .technicalSDRGuard, device: commandBuffer.device)
+        var uniforms = TechnicalSDRGuardUniforms(
+            inputOriginX: Float(input.region.origin.x),
+            inputMaxY: Float(input.region.maxY),
+            outputOriginX: Float(output.region.origin.x),
+            outputMaxY: Float(output.region.maxY),
+            hdrHeadroom: headroom
+        )
+
+        dispatchComputeKernel(
+            pipeline: pipeline,
+            commandBuffer: commandBuffer,
+            inputTexture: inputTexture,
+            outputTexture: outputTexture
+        ) { encoder in
+            encoder.setBytes(&uniforms, length: MemoryLayout<TechnicalSDRGuardUniforms>.stride, index: 0)
+        }
+    }
 }
 
 // MARK: - CIImageProcessorKernel 1: Color Science, 3x3 Matrix, Shoulder Roll-Off & Tone Curve
@@ -262,6 +323,60 @@ final class HighlightExtractProcessorKernel: CIImageProcessorKernel {
         ) { encoder in
             encoder.setBytes(&uniforms, length: MemoryLayout<HighlightExtractUniforms>.stride, index: 0)
         }
+    }
+}
+
+// MARK: - CIImageProcessorKernel 2B: Highlight-Preserving Glow Composite (Halation / Bloom)
+
+final class GlowCompositeProcessorKernel: CIImageProcessorKernel {
+    override class func formatForInput(at input: Int32) -> CIFormat { .RGBAh }
+    override class var outputFormat: CIFormat { .RGBAh }
+    override class var outputIsOpaque: Bool { false }
+
+    override class func roi(forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect {
+        outputRect
+    }
+
+    override class func process(
+        with inputs: [any CIImageProcessorInput]?,
+        arguments: [String: Any]?,
+        output: any CIImageProcessorOutput
+    ) throws {
+        guard let inputs, inputs.count >= 2,
+              let baseTexture = inputs[0].metalTexture,
+              let glowTexture = inputs[1].metalTexture,
+              let outputTexture = output.metalTexture,
+              let commandBuffer = output.metalCommandBuffer else {
+            throw GrainyError.photoCaptureFailed(reason: "Metal GPU textures unavailable for GlowCompositeProcessorKernel.")
+        }
+
+        let pipeline = try MetalShaderLibrary.shared.pipeline(for: .glowComposite, device: commandBuffer.device)
+        var uniforms = GlowCompositeUniforms(
+            baseOriginX: Float(inputs[0].region.origin.x),
+            baseMaxY: Float(inputs[0].region.maxY),
+            glowOriginX: Float(inputs[1].region.origin.x),
+            glowMaxY: Float(inputs[1].region.maxY),
+            outputOriginX: Float(output.region.origin.x),
+            outputMaxY: Float(output.region.maxY)
+        )
+
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTexture(baseTexture, index: 0)
+        encoder.setTexture(glowTexture, index: 1)
+        encoder.setTexture(outputTexture, index: 2)
+        encoder.setBytes(&uniforms, length: MemoryLayout<GlowCompositeUniforms>.stride, index: 0)
+
+        let w = max(1, pipeline.threadExecutionWidth)
+        let h = max(1, pipeline.maxTotalThreadsPerThreadgroup / w)
+        let threadsPerThreadgroup = MTLSize(width: w, height: h, depth: 1)
+        let threadgroups = MTLSize(
+            width: (outputTexture.width + w - 1) / w,
+            height: (outputTexture.height + h - 1) / h,
+            depth: 1
+        )
+        encoder.dispatchThreadgroups(threadgroups, threadsPerThreadgroup: threadsPerThreadgroup)
+        encoder.endEncoding()
     }
 }
 

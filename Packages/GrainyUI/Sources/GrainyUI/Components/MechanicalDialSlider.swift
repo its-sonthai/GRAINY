@@ -37,11 +37,11 @@ public struct MechanicalDialSlider: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
                 Text(title.uppercased())
                     .font(GrainyTypography.sectionKicker)
-                    .tracking(1.0)
+                    .tracking(0.6)
                     .foregroundStyle(isDark ? GrainyColors.etchedSilver : GrainyColors.inkSecondary)
 
                 Spacer()
@@ -62,7 +62,7 @@ public struct MechanicalDialSlider: View {
                         ForEach(0..<tickCount, id: \.self) { index in
                             let isMajor = index % 4 == 0
                             Rectangle()
-                                .fill((isDark ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary).opacity(isMajor ? 0.42 : 0.16))
+                                .fill((isDark ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary).opacity(isMajor ? 0.36 : 0.14))
                                 .frame(width: 1, height: isMajor ? 13 : 7)
                             if index < tickCount - 1 {
                                 Spacer(minLength: 0)
@@ -70,11 +70,11 @@ public struct MechanicalDialSlider: View {
                         }
                     }
 
-                    // Active amber vernier needle
-                    Rectangle()
+                    // Active warm amber vernier needle
+                    Capsule()
                         .fill(GrainyColors.meterAmber)
-                        .frame(width: 2, height: 21)
-                        .offset(x: CGFloat(progress) * (width - 2))
+                        .frame(width: 2.5, height: 22)
+                        .offset(x: CGFloat(progress) * (width - 2.5))
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())

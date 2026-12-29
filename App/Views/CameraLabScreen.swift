@@ -4,62 +4,80 @@ import GrainyUI
 import PhotosUI
 import SwiftUI
 
-/// Camera-native Fujifilm-Inspired Film Simulation & Recipe Menu:
-/// - Clean live GPU preview with Before/After split compare and sample photo import
-/// - Four focused camera menu groups: Film, Color, Tone, Image
-/// - Expandable Advanced section keeping Optics, Base Camera Body & JSON Import/Export tucked away
-/// - Full working support for selecting, editing, saving, duplicating, restoring defaults, and shooting recipes.
+/// Refined Fujifilm-inspired Camera Recipe Editor:
+/// - Clean, unobstructed 4:3 live GPU preview area with subtle rounded framing
+/// - Dedicated horizontal lighting scene selector positioned cleanly beneath the preview
+/// - Consistent SF Pro primary typography (full Vietnamese Unicode coverage) + restrained SF Mono numeric values
+/// - Smooth matched-geometry underline tabs (`FILM`, `COLOR`, `TONE`, `IMAGE`)
+/// - Uniform 36pt capsule settings controls and collapsible Advanced optics drawer
+/// - Pinned full-width warm-ivory `SHOOT WITH THIS RECIPE` action bar with proper safe-area handling.
 struct CameraLabScreen: View {
     @Bindable var viewModel: CameraLabViewModel
     let hapticsEnabled: Bool
+    var language: AppLanguage = .english
     let onUseRecipeInCamera: (CameraRecipe) -> Void
     let onPhotoReRendered: ((CapturedPhoto) -> Void)?
     var onOpenPaywall: (PaywallContext) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
+    @Namespace private var tabIndicatorNamespace
     @State private var pickedPhotoItem: PhotosPickerItem? = nil
     @State private var isExportSheetPresented: Bool = false
     @State private var isAdvancedExpanded: Bool = false
 
+    private let optionCapsuleHeight: CGFloat = 36
+    private let sceneCapsuleHeight: CGFloat = 34
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Live GPU Preview Viewport
-                previewViewport
-                    .frame(height: 256)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
+                // 1. Dominant, unobstructed live GPU preview + dedicated scene selector below
+                previewAndSceneSection
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
 
                 if let status = viewModel.statusMessage {
                     labStatusBanner(status)
                         .padding(.horizontal, 16)
-                        .padding(.top, 8)
+                        .padding(.bottom, 10)
                 }
 
-                // Compact Camera Menu Group Selector (Film · Color · Tone · Image)
+                // 2. Refined 4-tab Recipe Editor Navigation (FILM · COLOR · TONE · IMAGE)
                 parameterGroupBar
-                    .padding(.top, 10)
 
+                // 3. Scrollable Settings Panel with pinned sticky CTA via safeAreaInset
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 22) {
                         savedRecipesStrip
                         parameterControlsPanel
                         advancedDisclosureSection
-                        primaryActionsSection
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 16)
+                    .padding(.top, 18)
+                    .padding(.bottom, 24)
                 }
             }
             .background(GrainyColors.warmBlack.ignoresSafeArea())
-            .navigationTitle(viewModel.draftRecipe.fujifilmSettings?.filmSimulation.displayName ?? "Film Simulation")
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                stickyBottomActionBar
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(GrainyColors.warmBlack, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { dismiss() }
-                        .foregroundStyle(GrainyColors.etchedSilver)
+                    Button(L10n.t("Close", vi: "Đóng", language: language)) {
+                        dismiss()
+                    }
+                    .font(.system(size: 15, weight: .regular, design: .default))
+                    .foregroundStyle(GrainyColors.etchedSilver)
+                }
+
+                ToolbarItem(placement: .principal) {
+                    Text(navigationTitleText)
+                        .font(GrainyTypography.screenTitle)
+                        .foregroundStyle(GrainyColors.warmWhite)
+                        .lineLimit(1)
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
@@ -69,6 +87,7 @@ struct CameraLabScreen: View {
                             viewModel.isSplitCompareActive.toggle()
                         } label: {
                             Image(systemName: "rectangle.lefthalf.inset.filled.arrow.left")
+                                .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(viewModel.isSplitCompareActive ? GrainyColors.meterAmber : GrainyColors.warmWhite)
                         }
                         .accessibilityLabel("Toggle before and after comparison")
@@ -76,15 +95,16 @@ struct CameraLabScreen: View {
                         if viewModel.targetPhoto == nil {
                             PhotosPicker(selection: $pickedPhotoItem, matching: .images) {
                                 Image(systemName: "photo")
+                                    .font(.system(size: 15, weight: .medium))
                                     .foregroundStyle(GrainyColors.warmWhite)
                             }
                             .accessibilityLabel("Choose preview photograph")
                         }
 
-                        Button("Save") {
+                        Button(L10n.t("Save", vi: "Lưu", language: language)) {
                             viewModel.presentSaveDialog()
                         }
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold, design: .default))
                         .foregroundStyle(GrainyColors.meterAmber)
                     }
                 }
@@ -103,35 +123,39 @@ struct CameraLabScreen: View {
                     }
                 }
             }
-            .alert("Save Recipe", isPresented: $viewModel.isSaveSheetPresented) {
-                TextField("Recipe name", text: $viewModel.saveRecipeNameInput)
+            .alert(L10n.t("Save Recipe", vi: "Lưu công thức", language: language), isPresented: $viewModel.isSaveSheetPresented) {
+                TextField(L10n.t("Recipe name", vi: "Tên công thức", language: language), text: $viewModel.saveRecipeNameInput)
                 if viewModel.isEditingExistingSavedRecipe {
-                    Button("Update Existing") {
+                    Button(L10n.t("Update Existing", vi: "Cập nhật công thức", language: language)) {
                         _ = viewModel.saveDraftRecipe(asNewCopy: false)
                     }
-                    Button("Save as Duplicate") {
+                    Button(L10n.t("Save as Duplicate", vi: "Lưu thành bản sao", language: language)) {
                         _ = viewModel.saveDraftRecipe(asNewCopy: true)
                     }
                 } else {
-                    Button("Save Recipe") {
+                    Button(L10n.t("Save Recipe", vi: "Lưu công thức", language: language)) {
                         _ = viewModel.saveDraftRecipe(asNewCopy: false)
                     }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(L10n.t("Cancel", vi: "Hủy", language: language), role: .cancel) {}
             } message: {
                 if let remaining = viewModel.remainingFreeRecipeSlots {
-                    Text("Free custom recipe slots remaining: \(remaining) of \(SubscriptionState.freeTierCustomRecipeLimit).")
+                    Text(L10n.t(
+                        "Free custom recipe slots remaining: \(remaining) of \(SubscriptionState.freeTierCustomRecipeLimit).",
+                        vi: "Số công thức miễn phí còn lại: \(remaining) / \(SubscriptionState.freeTierCustomRecipeLimit).",
+                        language: language
+                    ))
                 } else {
-                    Text("GRAINY Pro: Unlimited saved recipes.")
+                    Text(L10n.t("GRAINY Pro: Unlimited saved recipes.", vi: "GRAINY Pro: Lưu công thức không giới hạn.", language: language))
                 }
             }
-            .alert("Rename Recipe", isPresented: Binding(
+            .alert(L10n.t("Rename Recipe", vi: "Đổi tên công thức", language: language), isPresented: Binding(
                 get: { viewModel.renamingRecipe != nil },
                 set: { if !$0 { viewModel.renamingRecipe = nil } }
             )) {
-                TextField("Recipe name", text: $viewModel.renameInput)
-                Button("Save") { viewModel.commitRename() }
-                Button("Cancel", role: .cancel) { viewModel.renamingRecipe = nil }
+                TextField(L10n.t("Recipe name", vi: "Tên công thức", language: language), text: $viewModel.renameInput)
+                Button(L10n.t("Save", vi: "Lưu", language: language)) { viewModel.commitRename() }
+                Button(L10n.t("Cancel", vi: "Hủy", language: language), role: .cancel) { viewModel.renamingRecipe = nil }
             }
             .sheet(isPresented: $viewModel.isImportSheetPresented) {
                 recipeImportSheet
@@ -143,43 +167,111 @@ struct CameraLabScreen: View {
         .preferredColorScheme(.dark)
     }
 
-    // MARK: - Live Preview Viewport
+    private var navigationTitleText: String {
+        if let sim = viewModel.draftRecipe.fujifilmSettings?.filmSimulation {
+            return sim.displayName
+        }
+        return L10n.t("Film Simulation", vi: "Giả lập phim", language: language)
+    }
 
-    private var previewViewport: some View {
-        ZStack(alignment: .bottomLeading) {
+    // MARK: - 1. Dominant Preview Area & Dedicated Below-Preview Scene Selector
+
+    private var previewAndSceneSection: some View {
+        VStack(spacing: 12) {
+            // Unobstructed 4:3 live GPU preview viewport with clean rounded framing
             BeforeAfterSplitView(
                 processedImageData: viewModel.simulatedPreviewData ?? viewModel.originalPreviewData,
                 originalImageData: viewModel.originalPreviewData,
                 isSplitModeActive: viewModel.isSplitCompareActive,
                 hapticsEnabled: hapticsEnabled
             )
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .aspectRatio(4.0 / 3.0, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .frame(maxHeight: 252)
+            .background(GrainyColors.darkGraphite)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+            )
+            .padding(.horizontal, 16)
 
+            // Scene selector placed cleanly outside the preview image
             if viewModel.targetPhoto == nil && viewModel.sourceImageData == nil {
-                HStack(spacing: 6) {
-                    ForEach(CalibrationSceneKind.allCases) { scene in
-                        let isActive = viewModel.previewScene == scene
-                        Button {
-                            GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                            viewModel.selectPreviewScene(scene)
-                        } label: {
-                            Text(scene.shortLabel)
-                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(isActive ? GrainyColors.warmBlack : GrainyColors.warmWhite)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(isActive ? GrainyColors.warmWhite : Color.black.opacity(0.62))
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
+                sceneSelectorStrip
+            } else if viewModel.targetPhoto == nil && viewModel.sourceImageData != nil {
+                HStack(spacing: 10) {
+                    Text(L10n.t("Custom preview photo", vi: "Ảnh mẫu tùy chọn", language: language))
+                        .font(GrainyTypography.uiCaption)
+                        .foregroundStyle(GrainyColors.etchedSilver)
+
+                    Spacer()
+
+                    Button {
+                        GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                        viewModel.selectPreviewScene(viewModel.previewScene)
+                    } label: {
+                        Text(L10n.t("Reference Scenes", vi: "Cảnh mẫu", language: language))
+                            .font(.system(size: 12, weight: .medium, design: .default))
+                            .foregroundStyle(GrainyColors.warmWhite)
+                            .padding(.horizontal, 12)
+                            .frame(height: 30)
+                            .background(GrainyColors.darkGraphite)
+                            .clipShape(Capsule())
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(10)
+                .padding(.horizontal, 16)
             }
         }
     }
 
-    // MARK: - Compact Camera Menu Group Tabs (Film · Color · Tone · Image)
+    private var sceneSelectorStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(CalibrationSceneKind.allCases) { scene in
+                    let isSelected = viewModel.previewScene == scene
+                    Button {
+                        GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            viewModel.selectPreviewScene(scene)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isSelected {
+                                Circle()
+                                    .fill(GrainyColors.meterAmber)
+                                    .frame(width: 5, height: 5)
+                            }
+                            Text(L10n.calibrationSceneLabel(scene, language: language))
+                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .default))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.80))
+                        .padding(.horizontal, 14)
+                        .frame(height: sceneCapsuleHeight)
+                        .background(
+                            Capsule()
+                                .fill(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    isSelected ? Color.clear : Color.white.opacity(0.08),
+                                    lineWidth: 0.5
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    // MARK: - 2. Refined Recipe Editor Navigation (FILM · COLOR · TONE · IMAGE)
 
     private var parameterGroupBar: some View {
         HStack(spacing: 0) {
@@ -187,46 +279,62 @@ struct CameraLabScreen: View {
                 let isSelected = (viewModel.selectedGroup == group)
                 Button {
                     GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                    viewModel.selectedGroup = group
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.selectedGroup = group
+                    }
                 } label: {
-                    VStack(spacing: 7) {
-                        Text(group.rawValue)
-                            .font(.system(size: 11, weight: isSelected ? .semibold : .regular, design: .monospaced))
-                            .tracking(0.9)
-                            .foregroundStyle(isSelected ? GrainyColors.warmWhite : GrainyColors.mutedSilver)
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
 
-                        Rectangle()
-                            .fill(isSelected ? GrainyColors.warmWhite : Color.clear)
-                            .frame(width: 26, height: 1.5)
+                        Text(L10n.labGroupTitle(group, language: language))
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .medium, design: .default))
+                            .tracking(0.6)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .foregroundStyle(isSelected ? GrainyColors.warmWhite : GrainyColors.etchedSilver)
+
+                        Spacer(minLength: 0)
+
+                        ZStack {
+                            Color.clear.frame(height: 2)
+                            if isSelected {
+                                Capsule()
+                                    .fill(GrainyColors.warmWhite)
+                                    .frame(width: 32, height: 2)
+                                    .matchedGeometryEffect(id: "recipeActiveTabIndicator", in: tabIndicatorNamespace)
+                            }
+                        }
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .padding(.horizontal, 8)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
+            Rectangle()
+                .fill(Color.white.opacity(0.09))
+                .frame(height: 0.5)
         }
     }
 
-    // MARK: - Saved Recipes Strip (Compact Pills)
+    // MARK: - Saved Recipes Strip
 
     @ViewBuilder
     private var savedRecipesStrip: some View {
         if !viewModel.savedRecipes.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("RECIPES")
-                        .font(GrainyTypography.sectionKicker)
-                        .tracking(1.1)
-                        .foregroundStyle(GrainyColors.etchedSilver)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    sectionHeading(L10n.t("SAVED RECIPES", vi: "CÔNG THỨC ĐÃ LƯU", language: language))
                     Spacer()
                     if let remaining = viewModel.remainingFreeRecipeSlots, remaining == 0 {
-                        Button("UNLOCK UNLIMITED") {
+                        Button(L10n.t("Unlock Unlimited", vi: "Mở khóa không giới hạn", language: language)) {
                             onOpenPaywall(.cameraLabRecipeLimit)
                         }
-                        .font(GrainyTypography.instrumentSmall)
+                        .font(.system(size: 12, weight: .medium, design: .default))
                         .foregroundStyle(GrainyColors.meterAmber)
                         .buttonStyle(.plain)
                     }
@@ -240,20 +348,27 @@ struct CameraLabScreen: View {
                                 GrainyHaptics.dialTick(enabled: hapticsEnabled)
                                 viewModel.loadSavedRecipe(recipe)
                             } label: {
-                                HStack(spacing: 5) {
+                                HStack(spacing: 6) {
                                     if recipe.isFavorite {
                                         Image(systemName: "star.fill")
-                                            .font(.system(size: 9))
+                                            .font(.system(size: 9.5))
                                             .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.meterAmber)
                                     }
                                     Text(recipe.name)
-                                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                                        .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite)
+                                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .default))
+                                        .lineLimit(1)
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6.5)
-                                .background(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
-                                .clipShape(Capsule())
+                                .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.88))
+                                .padding(.horizontal, 14)
+                                .frame(height: optionCapsuleHeight)
+                                .background(
+                                    Capsule()
+                                        .fill(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(isSelected ? Color.clear : Color.white.opacity(0.07), lineWidth: 0.5)
+                                )
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
@@ -285,68 +400,68 @@ struct CameraLabScreen: View {
         }
     }
 
-    // MARK: - Grouped Fujifilm-Inspired Camera Menu Controls
+    // MARK: - 3. Refined Settings Controls Panel
 
     private var parameterControlsPanel: some View {
         let isFuji = viewModel.draftRecipe.fujifilmSettings != nil
         let fuji = viewModel.activeFujifilmSettings
 
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 20) {
             switch viewModel.selectedGroup {
             case .film:
                 if isFuji {
                     simulationPickerStrip(selected: fuji.filmSimulation)
 
                     segmentedRow(
-                        title: "GRAIN EFFECT",
+                        title: L10n.t("GRAIN EFFECT", vi: "HIỆU ỨNG HẠT PHIM", language: language),
                         options: GrainEffectStrength.allCases,
                         selected: fuji.grainStrength,
-                        label: { $0.displayLabel }
+                        label: { grainStrengthLabel($0) }
                     ) { next in
                         viewModel.updateFujifilmSetting { $0.grainStrength = next }
                     }
 
                     segmentedRow(
-                        title: "GRAIN SIZE",
+                        title: L10n.t("GRAIN SIZE", vi: "KÍCH THƯỚC HẠT", language: language),
                         options: GrainEffectSize.allCases,
                         selected: fuji.grainSize,
-                        label: { $0.displayLabel }
+                        label: { grainSizeLabel($0) }
                     ) { next in
                         viewModel.updateFujifilmSetting { $0.grainSize = next }
                     }
 
                     segmentedRow(
-                        title: "COLOR CHROME EFFECT",
+                        title: L10n.t("COLOR CHROME EFFECT", vi: "HIỆU ỨNG COLOR CHROME", language: language),
                         options: ColorChromeStrength.allCases,
                         selected: fuji.colorChromeEffect,
-                        label: { $0.displayLabel }
+                        label: { colorChromeLabel($0) }
                     ) { next in
                         viewModel.updateFujifilmSetting { $0.colorChromeEffect = next }
                     }
 
                     segmentedRow(
-                        title: "COLOR CHROME FX BLUE",
+                        title: L10n.t("COLOR CHROME FX BLUE", vi: "COLOR CHROME FX BLUE", language: language),
                         options: ColorChromeStrength.allCases,
                         selected: fuji.colorChromeFXBlue,
-                        label: { $0.displayLabel }
+                        label: { colorChromeLabel($0) }
                     ) { next in
                         viewModel.updateFujifilmSetting { $0.colorChromeFXBlue = next }
                     }
                 } else {
-                    dialSlider("Film Grain", keyPath: \.grain, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.grain, unit: "")
-                    dialSlider("Matte Fade", keyPath: \.fade, range: 0.0...0.25, step: 0.01, defaultVal: viewModel.baselineRecipe.fade, unit: "")
+                    dialSlider(L10n.t("Film Grain", vi: "Hạt phim", language: language), keyPath: \.grain, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.grain, unit: "")
+                    dialSlider(L10n.t("Matte Fade", vi: "Độ mờ phim", language: language), keyPath: \.fade, range: 0.0...0.25, step: 0.01, defaultVal: viewModel.baselineRecipe.fade, unit: "")
                 }
 
             case .color:
                 if isFuji {
-                    fujiDialSlider("Color", value: Double(fuji.color), range: -4.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
+                    fujiDialSlider(L10n.t("Color", vi: "Độ rực màu", language: language), value: Double(fuji.color), range: -4.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
                         viewModel.updateFujifilmSetting { $0.color = Float(val) }
                     }
 
                     whiteBalancePresetStrip(selected: fuji.whiteBalancePreset)
 
                     if fuji.whiteBalancePreset == .customKelvin {
-                        fujiDialSlider("Kelvin", value: Double(fuji.customKelvin), range: 2500...10000, step: 100, defaultVal: 5500, unit: "K") { val in
+                        fujiDialSlider(L10n.t("Kelvin", vi: "Nhiệt độ màu", language: language), value: Double(fuji.customKelvin), range: 2500...10000, step: 100, defaultVal: 5500, unit: "K") { val in
                             viewModel.updateFujifilmSetting { $0.customKelvin = Float(val) }
                         }
                     }
@@ -363,23 +478,23 @@ struct CameraLabScreen: View {
                         hapticsEnabled: hapticsEnabled
                     )
                 } else {
-                    dialSlider("Temperature", keyPath: \.temperature, range: 3200...8000, step: 50, defaultVal: viewModel.baselineRecipe.temperature, unit: "K")
-                    dialSlider("Tint", keyPath: \.tint, range: -50...50, step: 1, defaultVal: viewModel.baselineRecipe.tint, unit: "")
-                    dialSlider("Saturation", keyPath: \.saturation, range: 0.0...2.0, step: 0.05, defaultVal: viewModel.baselineRecipe.saturation, unit: "×")
+                    dialSlider(L10n.t("Temperature", vi: "Nhiệt độ màu", language: language), keyPath: \.temperature, range: 3200...8000, step: 50, defaultVal: viewModel.baselineRecipe.temperature, unit: "K")
+                    dialSlider(L10n.t("Tint", vi: "Sắc thái", language: language), keyPath: \.tint, range: -50...50, step: 1, defaultVal: viewModel.baselineRecipe.tint, unit: "")
+                    dialSlider(L10n.t("Saturation", vi: "Độ bão hòa", language: language), keyPath: \.saturation, range: 0.0...2.0, step: 0.05, defaultVal: viewModel.baselineRecipe.saturation, unit: "×")
                 }
 
             case .tone:
                 if isFuji {
-                    fujiDialSlider("Highlight Tone", value: Double(fuji.highlightTone), range: -2.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
+                    fujiDialSlider(L10n.t("Highlight Tone", vi: "Vùng sáng", language: language), value: Double(fuji.highlightTone), range: -2.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
                         viewModel.updateFujifilmSetting { $0.highlightTone = Float(val) }
                     }
 
-                    fujiDialSlider("Shadow Tone", value: Double(fuji.shadowTone), range: -2.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
+                    fujiDialSlider(L10n.t("Shadow Tone", vi: "Vùng tối", language: language), value: Double(fuji.shadowTone), range: -2.0...4.0, step: 0.5, defaultVal: 0.0, unit: "") { val in
                         viewModel.updateFujifilmSetting { $0.shadowTone = Float(val) }
                     }
 
                     segmentedRow(
-                        title: "DYNAMIC RANGE",
+                        title: L10n.t("DYNAMIC RANGE", vi: "DẢI TƯƠNG PHẢN", language: language),
                         options: DynamicRangeMode.allCases,
                         selected: fuji.dynamicRange,
                         label: { $0.displayLabel }
@@ -388,73 +503,81 @@ struct CameraLabScreen: View {
                     }
                 }
 
-                dialSlider("Exposure Comp", keyPath: \.exposure, range: -2.0...2.0, step: 0.1, defaultVal: viewModel.baselineRecipe.exposure, unit: "EV")
-                dialSlider("Contrast", keyPath: \.contrast, range: 0.5...1.6, step: 0.05, defaultVal: viewModel.baselineRecipe.contrast, unit: "×")
+                dialSlider(L10n.t("Exposure Comp", vi: "Bù sáng EV", language: language), keyPath: \.exposure, range: -2.0...2.0, step: 0.1, defaultVal: viewModel.baselineRecipe.exposure, unit: "EV")
+                dialSlider(L10n.t("Contrast", vi: "Tương phản", language: language), keyPath: \.contrast, range: 0.5...1.6, step: 0.05, defaultVal: viewModel.baselineRecipe.contrast, unit: "×")
 
             case .image:
                 if isFuji {
-                    fujiDialSlider("Sharpness", value: Double(fuji.sharpnessStep), range: -4.0...4.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
+                    fujiDialSlider(L10n.t("Sharpness", vi: "Độ sắc nét", language: language), value: Double(fuji.sharpnessStep), range: -4.0...4.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
                         viewModel.updateFujifilmSetting { $0.sharpnessStep = Float(val) }
                     }
 
-                    fujiDialSlider("Clarity", value: Double(fuji.clarity), range: -5.0...5.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
+                    fujiDialSlider(L10n.t("Clarity", vi: "Độ trong trẻo", language: language), value: Double(fuji.clarity), range: -5.0...5.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
                         viewModel.updateFujifilmSetting { $0.clarity = Float(val) }
                     }
 
-                    fujiDialSlider("Noise Reduction", value: Double(fuji.highISONoiseReduction), range: -4.0...4.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
+                    fujiDialSlider(L10n.t("Noise Reduction", vi: "Khử nhiễu ISO cao", language: language), value: Double(fuji.highISONoiseReduction), range: -4.0...4.0, step: 1.0, defaultVal: 0.0, unit: "") { val in
                         viewModel.updateFujifilmSetting { $0.highISONoiseReduction = Float(val) }
                     }
                 } else {
-                    dialSlider("Sharpness", keyPath: \.sharpness, range: -0.5...1.2, step: 0.05, defaultVal: viewModel.baselineRecipe.sharpness, unit: "")
-                    dialSlider("Bloom", keyPath: \.bloom, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.bloom, unit: "")
+                    dialSlider(L10n.t("Sharpness", vi: "Độ sắc nét", language: language), keyPath: \.sharpness, range: -0.5...1.2, step: 0.05, defaultVal: viewModel.baselineRecipe.sharpness, unit: "")
+                    dialSlider(L10n.t("Bloom", vi: "Hào quang sáng", language: language), keyPath: \.bloom, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.bloom, unit: "")
                 }
             }
         }
     }
 
-    // MARK: - Expandable Advanced Section (Keeps Default Menu Clean & Authentic)
+    // MARK: - 4. Expandable Advanced Section (Optics, Body & Share)
 
     private var advancedDisclosureSection: some View {
         let isFuji = viewModel.draftRecipe.fujifilmSettings != nil
         let fuji = viewModel.activeFujifilmSettings
 
-        return VStack(alignment: .leading, spacing: 14) {
-            Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
-
+        return VStack(alignment: .leading, spacing: 16) {
             Button {
                 GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(.easeInOut(duration: 0.22)) {
                     isAdvancedExpanded.toggle()
                 }
             } label: {
-                HStack {
-                    Text("ADVANCED · OPTICS, BODY & SHARE")
+                HStack(spacing: 10) {
+                    Text(L10n.t("ADVANCED · OPTICS, BODY & SHARE", vi: "NÂNG CAO · QUANG HỌC, THÂN MÁY & CHIA SẺ", language: language))
                         .font(GrainyTypography.sectionKicker)
-                        .tracking(1.0)
+                        .tracking(0.6)
+                        .foregroundStyle(GrainyColors.warmWhite.opacity(0.86))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                    Spacer(minLength: 8)
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(GrainyColors.etchedSilver)
-                    Spacer()
-                    Image(systemName: isAdvancedExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(GrainyColors.mutedSilver)
+                        .rotationEffect(.degrees(isAdvancedExpanded ? 180 : 0))
                 }
-                .padding(.vertical, 4)
+                .padding(.horizontal, 14)
+                .frame(height: 46)
+                .background(GrainyColors.darkGraphite)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5)
+                )
             }
             .buttonStyle(.plain)
 
             if isAdvancedExpanded {
-                VStack(alignment: .leading, spacing: 18) {
-                    // Base Camera & Engine Toggle
+                VStack(alignment: .leading, spacing: 20) {
+                    // Base Camera Body selector + Restore Defaults
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("BASE CAMERA BODY")
-                                .font(GrainyTypography.instrumentSmall)
-                                .foregroundStyle(GrainyColors.etchedSilver)
+                        HStack(alignment: .firstTextBaseline) {
+                            sectionHeading(L10n.t("BASE CAMERA BODY", vi: "THÂN MÁY GỐC", language: language))
                             Spacer()
-                            Button("RESTORE DEFAULTS") {
+                            Button(L10n.t("Restore Defaults", vi: "Khôi phục mặc định", language: language)) {
                                 GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
                                 viewModel.resetToBaseCamera()
                             }
-                            .font(GrainyTypography.instrumentSmall)
+                            .font(.system(size: 12, weight: .medium, design: .default))
                             .foregroundStyle(GrainyColors.meterAmber)
                             .buttonStyle(.plain)
                         }
@@ -472,20 +595,27 @@ struct CameraLabScreen: View {
                                             viewModel.selectBaseCamera(camera)
                                         }
                                     } label: {
-                                        HStack(spacing: 5) {
+                                        HStack(spacing: 6) {
                                             Text(camera.displayName)
-                                                .font(GrainyTypography.instrumentSmall)
-                                                .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite)
+                                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .default))
+                                                .lineLimit(1)
                                             if locked {
                                                 Image(systemName: "lock.fill")
-                                                    .font(.system(size: 8))
-                                                    .foregroundStyle(GrainyColors.meterAmber)
+                                                    .font(.system(size: 9))
+                                                    .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.meterAmber)
                                             }
                                         }
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
-                                        .clipShape(Capsule())
+                                        .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.88))
+                                        .padding(.horizontal, 14)
+                                        .frame(height: optionCapsuleHeight)
+                                        .background(
+                                            Capsule()
+                                                .fill(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                                        )
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(isSelected ? Color.clear : Color.white.opacity(0.07), lineWidth: 0.5)
+                                        )
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -496,25 +626,29 @@ struct CameraLabScreen: View {
                             get: { viewModel.draftRecipe.fujifilmSettings != nil },
                             set: { viewModel.toggleFujifilmRecipeMode($0) }
                         )) {
-                            Text("Fujifilm-Inspired Simulation Engine")
-                                .font(GrainyTypography.uiCaption)
+                            Text(L10n.t("Fujifilm-Inspired Simulation Engine", vi: "Bộ xử lý giả lập kiểu Fujifilm", language: language))
+                                .font(.system(size: 13.5, weight: .regular, design: .default))
                                 .foregroundStyle(GrainyColors.warmWhite)
                         }
                         .tint(GrainyColors.meterAmber)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(GrainyColors.darkGraphite)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
 
                     // Lens & Analog Optics
-                    dialSlider("Optical Bloom", keyPath: \.bloom, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.bloom, unit: "")
-                    dialSlider("Film Halation", keyPath: \.halation, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.halation, unit: "")
-                    dialSlider("Lens Vignette", keyPath: \.vignette, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.vignette, unit: "")
+                    dialSlider(L10n.t("Optical Bloom", vi: "Quầng sáng quang học", language: language), keyPath: \.bloom, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.bloom, unit: "")
+                    dialSlider(L10n.t("Film Halation", vi: "Quầng đỏ Halation", language: language), keyPath: \.halation, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.halation, unit: "")
+                    dialSlider(L10n.t("Lens Vignette", vi: "Tối góc ống kính", language: language), keyPath: \.vignette, range: 0.0...1.0, step: 0.02, defaultVal: viewModel.baselineRecipe.vignette, unit: "")
 
                     if isFuji {
-                        fujiDialSlider("Light Leak", value: Double(fuji.lightLeakIntensity), range: 0.0...1.0, step: 0.05, defaultVal: 0.0, unit: "") { val in
+                        fujiDialSlider(L10n.t("Light Leak", vi: "Lọt sáng phim", language: language), value: Double(fuji.lightLeakIntensity), range: 0.0...1.0, step: 0.05, defaultVal: 0.0, unit: "") { val in
                             viewModel.updateFujifilmSetting { $0.lightLeakIntensity = Float(val) }
                         }
 
                         fujiDialSlider(
-                            "Aperture (SIM Vignette)",
+                            L10n.t("Aperture (Simulated)", vi: "Khẩu độ (Mô phỏng)", language: language),
                             value: fuji.simulatedApertureF ?? 2.8,
                             range: 1.4...11.0,
                             step: 0.2,
@@ -525,16 +659,17 @@ struct CameraLabScreen: View {
                         }
                     }
 
-                    // Duplicate, Share Card, Export JSON, Import JSON
+                    // Consistent Share / Export / Import capsule row
                     HStack(spacing: 8) {
                         ShareLink(item: viewModel.shareableRecipeCardText) {
-                            Text("SHARE")
-                                .font(GrainyTypography.instrumentSmall)
+                            Text(L10n.t("Share", vi: "Chia sẻ", language: language))
+                                .font(.system(size: 13, weight: .medium, design: .default))
                                 .foregroundStyle(GrainyColors.warmWhite)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
+                                .frame(height: optionCapsuleHeight)
                                 .background(GrainyColors.darkGraphite)
                                 .clipShape(Capsule())
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5))
                         }
 
                         Button {
@@ -545,13 +680,21 @@ struct CameraLabScreen: View {
                                 onOpenPaywall(.recipeStudioPro)
                             }
                         } label: {
-                            Text("EXPORT")
-                                .font(GrainyTypography.instrumentSmall)
-                                .foregroundStyle(GrainyColors.warmWhite)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
-                                .background(GrainyColors.darkGraphite)
-                                .clipShape(Capsule())
+                            HStack(spacing: 5) {
+                                Text(L10n.t("Export", vi: "Xuất", language: language))
+                                    .font(.system(size: 13, weight: .medium, design: .default))
+                                if !viewModel.subscriptionState.canUseRecipeImportExport {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(GrainyColors.meterAmber)
+                                }
+                            }
+                            .foregroundStyle(GrainyColors.warmWhite)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: optionCapsuleHeight)
+                            .background(GrainyColors.darkGraphite)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
 
@@ -562,13 +705,21 @@ struct CameraLabScreen: View {
                                 onOpenPaywall(.recipeStudioPro)
                             }
                         } label: {
-                            Text("IMPORT")
-                                .font(GrainyTypography.instrumentSmall)
-                                .foregroundStyle(GrainyColors.warmWhite)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
-                                .background(GrainyColors.darkGraphite)
-                                .clipShape(Capsule())
+                            HStack(spacing: 5) {
+                                Text(L10n.t("Import", vi: "Nhập", language: language))
+                                    .font(.system(size: 13, weight: .medium, design: .default))
+                                if !viewModel.subscriptionState.canUseRecipeImportExport {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(GrainyColors.meterAmber)
+                                }
+                            }
+                            .foregroundStyle(GrainyColors.warmWhite)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: optionCapsuleHeight)
+                            .background(GrainyColors.darkGraphite)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
                     }
@@ -578,17 +729,21 @@ struct CameraLabScreen: View {
         }
     }
 
-    // MARK: - Controls Helpers
+    // MARK: - 5. Consistent Control Building Blocks
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(GrainyTypography.sectionKicker)
+            .tracking(0.7)
+            .foregroundStyle(GrainyColors.etchedSilver)
+    }
 
     private func simulationPickerStrip(selected: FilmSimulationType) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("FILM SIMULATION")
-                .font(GrainyTypography.sectionKicker)
-                .tracking(1.0)
-                .foregroundStyle(GrainyColors.etchedSilver)
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeading(L10n.t("FILM SIMULATION", vi: "GIẢ LẬP PHIM", language: language))
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     ForEach(FilmSimulationType.allCases) { sim in
                         let isSelected = sim == selected
                         let isLocked = !viewModel.subscriptionState.canAccessSimulation(sim)
@@ -597,28 +752,41 @@ struct CameraLabScreen: View {
                             if isLocked {
                                 onOpenPaywall(.lockedSimulation(simulationName: sim.displayName))
                             } else {
-                                viewModel.selectFilmSimulation(sim)
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(GrainyColors.fromHex(sim.accentHex))
-                                    .frame(width: 6, height: 6)
-                                Text(sim.displayName)
-                                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite)
-                                if isLocked {
-                                    Image(systemName: "lock.fill")
-                                        .font(.system(size: 8))
-                                        .foregroundStyle(GrainyColors.meterAmber)
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    viewModel.selectFilmSimulation(sim)
                                 }
                             }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
-                            .background(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
-                            .clipShape(Capsule())
+                        } label: {
+                            HStack(spacing: 7) {
+                                Circle()
+                                    .fill(GrainyColors.fromHex(sim.accentHex))
+                                    .frame(width: 6.5, height: 6.5)
+
+                                Text(sim.displayName)
+                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .default))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+
+                                if isLocked {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.meterAmber)
+                                }
+                            }
+                            .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.88))
+                            .padding(.horizontal, 14)
+                            .frame(height: optionCapsuleHeight)
+                            .background(
+                                Capsule()
+                                    .fill(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(isSelected ? Color.clear : Color.white.opacity(0.07), lineWidth: 0.5)
+                            )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
             }
@@ -626,29 +794,37 @@ struct CameraLabScreen: View {
     }
 
     private func whiteBalancePresetStrip(selected: WhiteBalancePreset) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("WHITE BALANCE")
-                .font(GrainyTypography.sectionKicker)
-                .tracking(1.0)
-                .foregroundStyle(GrainyColors.etchedSilver)
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeading(L10n.t("WHITE BALANCE", vi: "CÂN BẰNG TRẮNG", language: language))
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     ForEach(WhiteBalancePreset.allCases) { preset in
                         let isSelected = preset == selected
                         Button {
                             GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                            viewModel.updateFujifilmSetting { $0.whiteBalancePreset = preset }
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                viewModel.updateFujifilmSetting { $0.whiteBalancePreset = preset }
+                            }
                         } label: {
                             Text(preset.displayName)
-                                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6.5)
-                                .background(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
-                                .clipShape(Capsule())
+                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .default))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.88))
+                                .padding(.horizontal, 14)
+                                .frame(height: optionCapsuleHeight)
+                                .background(
+                                    Capsule()
+                                        .fill(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(isSelected ? Color.clear : Color.white.opacity(0.07), lineWidth: 0.5)
+                                )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
             }
@@ -662,30 +838,61 @@ struct CameraLabScreen: View {
         label: @escaping (T) -> String,
         onSelect: @escaping (T) -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(title)
-                .font(GrainyTypography.sectionKicker)
-                .tracking(1.0)
-                .foregroundStyle(GrainyColors.etchedSilver)
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeading(title)
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ForEach(options) { option in
                     let active = option == selected
                     Button {
                         GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                        onSelect(option)
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            onSelect(option)
+                        }
                     } label: {
                         Text(label(option))
-                            .font(.system(size: 11.5, weight: active ? .semibold : .regular, design: .monospaced))
-                            .foregroundStyle(active ? GrainyColors.warmBlack : GrainyColors.warmWhite)
+                            .font(.system(size: 13, weight: active ? .semibold : .medium, design: .default))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .foregroundStyle(active ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.86))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(active ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
-                            .clipShape(Capsule())
+                            .frame(height: optionCapsuleHeight)
+                            .background(
+                                Capsule()
+                                    .fill(active ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(active ? Color.clear : Color.white.opacity(0.07), lineWidth: 0.5)
+                            )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
+        }
+    }
+
+    private func grainStrengthLabel(_ strength: GrainEffectStrength) -> String {
+        switch strength {
+        case .off: L10n.t("Off", vi: "Tắt", language: language)
+        case .weak: L10n.t("Weak", vi: "Nhẹ", language: language)
+        case .strong: L10n.t("Strong", vi: "Mạnh", language: language)
+        }
+    }
+
+    private func grainSizeLabel(_ size: GrainEffectSize) -> String {
+        switch size {
+        case .small: L10n.t("Small", vi: "Nhỏ", language: language)
+        case .large: L10n.t("Large", vi: "Lớn", language: language)
+        }
+    }
+
+    private func colorChromeLabel(_ strength: ColorChromeStrength) -> String {
+        switch strength {
+        case .off: L10n.t("Off", vi: "Tắt", language: language)
+        case .weak: L10n.t("Weak", vi: "Nhẹ", language: language)
+        case .strong: L10n.t("Strong", vi: "Mạnh", language: language)
         }
     }
 
@@ -737,9 +944,9 @@ struct CameraLabScreen: View {
         )
     }
 
-    // MARK: - Primary Actions & Sheets
+    // MARK: - 6. Sticky Bottom Action Bar (Safe-Area Aware, Never Overlaps Content)
 
-    private var primaryActionsSection: some View {
+    private var stickyBottomActionBar: some View {
         VStack(spacing: 10) {
             if viewModel.canApplyToTargetPhoto {
                 Button {
@@ -754,13 +961,15 @@ struct CameraLabScreen: View {
                         if viewModel.isApplyingFullRes {
                             ProgressView().tint(GrainyColors.warmBlack)
                         }
-                        Text(viewModel.isApplyingFullRes ? "RENDERING..." : "APPLY TO PHOTOGRAPH")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .tracking(0.8)
+                        Text(viewModel.isApplyingFullRes
+                            ? L10n.t("RENDERING…", vi: "ĐANG XỬ LÝ…", language: language)
+                            : L10n.t("APPLY TO PHOTOGRAPH", vi: "ÁP DỤNG LÊN ẢNH", language: language))
+                            .font(GrainyTypography.primaryAction)
+                            .tracking(0.5)
                     }
                     .foregroundStyle(GrainyColors.warmBlack)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
+                    .frame(height: 48)
                     .background(GrainyColors.meterAmber)
                     .clipShape(Capsule())
                 }
@@ -769,45 +978,63 @@ struct CameraLabScreen: View {
             }
 
             Button {
+                GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
                 onUseRecipeInCamera(viewModel.draftRecipe)
                 dismiss()
             } label: {
-                Text("SHOOT WITH THIS RECIPE")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .tracking(0.9)
+                Text(L10n.t("SHOOT WITH THIS RECIPE", vi: "CHỤP VỚI CÔNG THỨC NÀY", language: language))
+                    .font(GrainyTypography.primaryAction)
+                    .tracking(0.5)
                     .foregroundStyle(GrainyColors.warmBlack)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
+                    .frame(height: 50)
                     .background(GrainyColors.warmWhite)
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
         }
-        .padding(.top, 4)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background(
+            GrainyColors.warmBlack
+                .ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.08))
+                        .frame(height: 0.5)
+                }
+        )
     }
+
+    // MARK: - Import / Export Sheets & Status Banner
 
     private var recipeImportSheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Paste a GRAINY recipe JSON to load all simulation and color parameters.")
-                    .font(GrainyTypography.uiCaption)
-                    .foregroundStyle(GrainyColors.etchedSilver)
+                Text(L10n.t(
+                    "Paste a GRAINY recipe JSON to load all simulation and color parameters.",
+                    vi: "Dán chuỗi JSON công thức GRAINY để nhập toàn bộ thông số giả lập và màu sắc.",
+                    language: language
+                ))
+                .font(GrainyTypography.uiCaption)
+                .foregroundStyle(GrainyColors.etchedSilver)
 
                 TextEditor(text: $viewModel.importJSONInput)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(size: 11.5, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .padding(12)
                     .background(GrainyColors.darkGraphite)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 Button {
                     _ = viewModel.importRecipeFromJSON(viewModel.importJSONInput)
                 } label: {
-                    Text("IMPORT RECIPE")
-                        .font(.system(size: 13, weight: .semibold))
+                    Text(L10n.t("IMPORT RECIPE", vi: "NHẬP CÔNG THỨC", language: language))
+                        .font(GrainyTypography.primaryAction)
                         .foregroundStyle(GrainyColors.warmBlack)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
+                        .frame(height: 48)
                         .background(GrainyColors.warmWhite)
                         .clipShape(Capsule())
                 }
@@ -815,12 +1042,14 @@ struct CameraLabScreen: View {
             }
             .padding(20)
             .background(GrainyColors.warmBlack.ignoresSafeArea())
-            .navigationTitle("Import Recipe")
+            .navigationTitle(L10n.t("Import Recipe", vi: "Nhập công thức", language: language))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cancel") { viewModel.isImportSheetPresented = false }
-                        .foregroundStyle(GrainyColors.meterAmber)
+                    Button(L10n.t("Cancel", vi: "Hủy", language: language)) {
+                        viewModel.isImportSheetPresented = false
+                    }
+                    .foregroundStyle(GrainyColors.meterAmber)
                 }
             }
         }
@@ -830,28 +1059,32 @@ struct CameraLabScreen: View {
     private var recipeExportSheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Share this recipe JSON so another photographer can load the exact settings.")
-                    .font(GrainyTypography.uiCaption)
-                    .foregroundStyle(GrainyColors.etchedSilver)
+                Text(L10n.t(
+                    "Share this recipe JSON so another photographer can load the exact settings.",
+                    vi: "Chia sẻ mã JSON này để người khác nhập chính xác toàn bộ thông số công thức.",
+                    language: language
+                ))
+                .font(GrainyTypography.uiCaption)
+                .foregroundStyle(GrainyColors.etchedSilver)
 
                 ScrollView {
                     Text(viewModel.exportedRecipeJSON ?? "")
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(GrainyColors.warmWhite)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
                 }
                 .background(GrainyColors.darkGraphite)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 if let json = viewModel.exportedRecipeJSON {
                     ShareLink(item: json) {
-                        Text("SHARE RECIPE JSON")
-                            .font(.system(size: 13, weight: .semibold))
+                        Text(L10n.t("SHARE RECIPE JSON", vi: "CHIA SẺ MÃ JSON", language: language))
+                            .font(GrainyTypography.primaryAction)
                             .foregroundStyle(GrainyColors.warmBlack)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
+                            .frame(height: 48)
                             .background(GrainyColors.warmWhite)
                             .clipShape(Capsule())
                     }
@@ -859,12 +1092,14 @@ struct CameraLabScreen: View {
             }
             .padding(20)
             .background(GrainyColors.warmBlack.ignoresSafeArea())
-            .navigationTitle("Export Recipe")
+            .navigationTitle(L10n.t("Export Recipe", vi: "Xuất công thức", language: language))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { isExportSheetPresented = false }
-                        .foregroundStyle(GrainyColors.meterAmber)
+                    Button(L10n.t("Done", vi: "Xong", language: language)) {
+                        isExportSheetPresented = false
+                    }
+                    .foregroundStyle(GrainyColors.meterAmber)
                 }
             }
         }
@@ -872,24 +1107,25 @@ struct CameraLabScreen: View {
     }
 
     private func labStatusBanner(_ message: String) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Text(message)
                 .font(GrainyTypography.uiCaption)
                 .foregroundStyle(GrainyColors.warmWhite)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer()
+            Spacer(minLength: 4)
             Button {
                 viewModel.statusMessage = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(GrainyColors.etchedSilver)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss status message")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .background(GrainyColors.darkGraphite)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

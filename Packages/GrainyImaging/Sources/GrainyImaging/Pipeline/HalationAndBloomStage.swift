@@ -107,9 +107,16 @@ enum HalationAndBloomStage {
     }
 
     private static func addLinear(_ glow: CIImage, over base: CIImage, extent: CGRect) -> CIImage {
-        let addFilter = CIFilter.additionCompositing()
-        addFilter.inputImage = glow
-        addFilter.backgroundImage = base
-        return (addFilter.outputImage ?? base).cropped(to: extent)
+        if let composited = try? GlowCompositeProcessorKernel.apply(
+            withExtent: extent,
+            inputs: [base, glow],
+            arguments: nil
+        ) {
+            return composited.cropped(to: extent)
+        }
+        let screen = CIFilter.screenBlendMode()
+        screen.inputImage = glow
+        screen.backgroundImage = base
+        return (screen.outputImage ?? base).cropped(to: extent)
     }
 }
