@@ -93,6 +93,21 @@ struct GlowCompositeUniforms {
     float outputMaxY;
 };
 
+struct LUT3DUniforms {
+    float inputOriginX;
+    float inputMaxY;
+    float outputOriginX;
+    float outputMaxY;
+    float lutSize;
+    float strength;
+    float domainMinR;
+    float domainMinG;
+    float domainMinB;
+    float domainMaxR;
+    float domainMaxG;
+    float domainMaxB;
+};
+
 struct LensOpticsUniforms {
     float fullOriginX;
     float fullOriginY;
@@ -113,6 +128,8 @@ struct LensOpticsUniforms {
     float lightLeakG;
     float lightLeakB;
     float lightLeakSeed;
+    int fisheyeMode;           // 0 = off, 1 = circular equidistant fisheye, 2 = full-frame wide fisheye
+    float barrelDistortion;    // Brown-Conrady k1 radial distortion
 };
 
 struct GrainNoiseUniforms {
@@ -131,6 +148,10 @@ struct GrainNoiseUniforms {
     float digitalNoiseIntensity;
     float digitalChromaRatio;
     float seed;
+    float dustAmount;          // 0.0 ... 1.0 procedural luma-masked emulsion dust specks
+    float scratchAmount;       // 0.0 ... 1.0 subtle vertical film transport scratches
+    float paperTextureAmount;  // 0.0 ... 1.0 instant/print paper micro-weave
+    float chemicalIrregularity;// 0.0 ... 1.0 organic analog chemical density drift
 };
 
 // Display P3 luminance weights
@@ -430,6 +451,66 @@ kernel void grainy_color_tone_kernel(
 }
 
 // ============================================================================
+// KERNEL 1B: 3D .cube LUT Color Grading (2D Strip Texture with Trilinear B-Slice)
+// Samples perceptual Display P3 coordinates cleanly through an uploaded N×N×N .cube LUT
+// and returns Extended Linear Display P3 while preserving source alpha.
+// ============================================================================
+kernel void grainy_lut3d_kernel(
+    texture2d<float, access::read> inTex [[texture(0)]],
+    texture2d<float, access::sample> lutTex [[texture(1)]],
+    texture2d<float, access::write> outTex [[texture(2)]],
+    constant LUT3DUniforms &u [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    if (gid.x >= outTex.get_width() || gid.y >= outTex.get_height()) {
+        return;
+    }
+
+    int2 inCoord = int2(
+        int(round(u.outputOriginX - u.inputOriginX)) + int(gid.x),
+        int(round(u.inputMaxY - u.outputMaxY)) + int(gid.y)
+    );
+    inCoord.x = clamp(inCoord.x, 0, int(inTex.get_width()) - 1);
+    inCoord.y = clamp(inCoord.y, 0, int(inTex.get_height()) - 1);
+
+    float4 src = inTex.read(uint2(inCoord));
+    if (u.strength <= 0.001f || u.lutSize < 2.0f) {
+        outTex.write(src, gid);
+        return;
+    }
+
+    float3 p = linearToPerceptual3(max(src.rgb, float3(0.0f)));
+    float3 dMin = float3(u.domainMinR, u.domainMinG, u.domainMinB);
+    float3 dMax = float3(u.domainMaxR, u.domainMaxG, u.domainMaxB);
+    float3 dSpan = max(dMax - dMin, float3(1e-4f));
+    float3 normC = clamp((p - dMin) / dSpan, 0.0f, 1.0f);
+
+    float n = u.lutSize;
+    float maxIdx = n - 1.0f;
+    float bScaled = normC.b * maxIdx;
+    float bLow = floor(bScaled);
+    float bHigh = min(bLow + 1.0f, maxIdx);
+    float bFrac = bScaled - bLow;
+
+    float texW = n * n;
+    float texH = n;
+    float rCoord = normC.r * maxIdx + 0.5f;
+    float gCoord = normC.g * maxIdx + 0.5f;
+
+    constexpr sampler lutSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+    float2 uvLow = float2((bLow * n + rCoord) / texW, gCoord / texH);
+    float2 uvHigh = float2((bHigh * n + rCoord) / texW, gCoord / texH);
+
+    float3 colLow = lutTex.sample(lutSampler, uvLow).rgb;
+    float3 colHigh = lutTex.sample(lutSampler, uvHigh).rgb;
+    float3 lutP = mix(colLow, colHigh, bFrac);
+
+    float3 blendedP = mix(p, lutP, clamp(u.strength, 0.0f, 1.0f));
+    float3 outLinear = perceptualToLinear3(clamp(blendedP, 0.0f, 1.0f));
+    outTex.write(float4(outLinear, src.a), gid);
+}
+
+// ============================================================================
 // KERNEL 2: Linear Specular Highlight Extraction for Halation & Diffusion Bloom
 // Writes alpha = 0.0f so emission buffers never corrupt downstream premultiplied alpha.
 // ============================================================================
@@ -513,8 +594,9 @@ kernel void grainy_glow_composite_kernel(
 }
 
 // ============================================================================
-// KERNEL 3: Lens Optics — Chromatic Aberration, Peripheral Softness,
-//           Direct Flash Falloff, Analog Light Leaks & Natural Vignette
+// KERNEL 3: Lens Optics — Circular/Wide Fisheye, Brown-Conrady Distortion,
+//           Chromatic Aberration, Peripheral Softness, Direct Flash Falloff,
+//           Analog Light Leaks & Natural Vignette
 // ============================================================================
 kernel void grainy_lens_optics_kernel(
     texture2d<float, access::sample> inTex [[texture(0)]],
@@ -531,18 +613,74 @@ kernel void grainy_lens_optics_kernel(
     float ciX = u.outputOriginX + float(gid.x);
     float ciY = (u.outputMaxY - 1.0f) - float(gid.y);
 
-    // Normalized optical coordinates [-1, +1] relative to full image frame (seamless across 48MP tiles)
+    // Normalized optical coordinates [0, 1] & [-1, +1] relative to full image frame
     float2 uv = float2(
         (ciX - u.fullOriginX) / max(u.fullWidth, 1.0f),
         (ciY - u.fullOriginY) / max(u.fullHeight, 1.0f)
     );
     float2 centered = uv * 2.0f - 1.0f;
+    float aspect = u.fullWidth / max(u.fullHeight, 1.0f);
+
+    // 0. Optical Lens Projection (Circular Equidistant Fisheye, Wide Fisheye, or Brown-Conrady Barrel Distortion)
+    float2 sampleUV = uv;
+    float fisheyeEdgeMask = 1.0f;
+
+    if (u.fisheyeMode == 1) {
+        // Circular equidistant fisheye inscribed neatly inside image short edge
+        float2 p = centered;
+        if (aspect >= 1.0f) {
+            p.x *= aspect;
+        } else {
+            p.y /= max(aspect, 1e-4f);
+        }
+        float r = length(p);
+        const float rMax = 0.96f;
+        if (r > rMax + 0.018f) {
+            outTex.write(float4(0.0f, 0.0f, 0.0f, 1.0f), gid);
+            return;
+        }
+        fisheyeEdgeMask = 1.0f - smoothstep(rMax - 0.018f, rMax + 0.012f, r);
+        float rn = clamp(r / rMax, 0.0f, 1.0f);
+        float theta = rn * 1.5707963f;
+        float phi = atan2(p.y, p.x);
+        float sinTheta = sin(theta);
+        float2 mapped = float2(sinTheta * cos(phi), sinTheta * sin(phi));
+        if (aspect >= 1.0f) {
+            mapped.x /= aspect;
+        } else {
+            mapped.y *= aspect;
+        }
+        sampleUV = clamp(mapped * 0.5f + 0.5f, float2(0.0f), float2(1.0f));
+    } else if (u.fisheyeMode == 2) {
+        // Full-frame rectilinear wide fisheye (strong curved horizon without circular black crop)
+        float2 p = centered;
+        p.x *= aspect;
+        float r = length(p);
+        float rCorner = length(float2(aspect, 1.0f));
+        float rn = clamp(r / max(rCorner, 1e-4f), 0.0f, 1.0f);
+        float theta = rn * 1.38f;
+        float phi = atan2(p.y, p.x);
+        float mappedR = sin(theta) / max(sin(1.38f), 1e-4f) * rCorner;
+        float2 mapped = float2(mappedR * cos(phi) / max(aspect, 1e-4f), mappedR * sin(phi));
+        sampleUV = clamp(mapped * 0.5f + 0.5f, float2(0.0f), float2(1.0f));
+    } else if (fabs(u.barrelDistortion) > 0.005f) {
+        // Brown-Conrady radial barrel/pincushion lens distortion (edge-safe scaled so corners never show black)
+        float2 p = centered;
+        float r2 = dot(p, p);
+        float k = u.barrelDistortion * 0.28f;
+        float normScale = (k > 0.0f) ? (1.0f / (1.0f + k * 2.0f)) : 1.0f;
+        float2 distorted = p * (1.0f + k * r2) * normScale;
+        sampleUV = clamp(distorted * 0.5f + 0.5f, float2(0.0f), float2(1.0f));
+    }
+
     float radialSq = dot(centered, centered);
     float radial = sqrt(radialSq);
 
+    float sampleCIX = u.fullOriginX + sampleUV.x * u.fullWidth;
+    float sampleCIY = u.fullOriginY + sampleUV.y * u.fullHeight;
     float2 baseSample = float2(
-        (u.outputOriginX - u.inputOriginX) + float(gid.x) + 0.5f,
-        (u.inputMaxY - u.outputMaxY) + float(gid.y) + 0.5f
+        (sampleCIX - u.inputOriginX) + 0.5f,
+        (u.inputMaxY - sampleCIY) - 0.5f
     );
 
     float4 centerSample = inTex.sample(linearSampler, baseSample);
@@ -586,8 +724,8 @@ kernel void grainy_lens_optics_kernel(
         }
     }
 
-    // 4. Natural optical lens vignette
-    if (u.vignetteIntensity > 0.005f) {
+    // 4. Natural optical lens vignette (suppressed on circular fisheye since optical circle defines falloff)
+    if (u.vignetteIntensity > 0.005f && u.fisheyeMode != 1) {
         float inner = mix(0.28f, 0.68f, clamp(u.vignetteFalloff, 0.0f, 1.0f));
         float outer = inner + mix(0.55f, 1.15f, clamp(u.vignetteFalloff, 0.0f, 1.0f));
         float vig = smoothstep(inner, outer, radial);
@@ -609,11 +747,13 @@ kernel void grainy_lens_optics_kernel(
         rgb += leakColor * (leakMask * 0.40f) * headroomAtten;
     }
 
+    rgb *= fisheyeEdgeMask;
     outTex.write(float4(max(rgb, float3(0.0f)), centerSample.a), gid);
 }
 
 // ============================================================================
-// KERNEL 4: Procedural Silver-Halide Film Grain & Early-2000s CCD Digital Noise
+// KERNEL 4: Procedural Silver-Halide Film Grain, CCD Noise & Organic Film Artifacts
+//           (Luma-Masked Emulsion Dust, Transport Scratches, Paper Weave & Chemistry)
 // ============================================================================
 kernel void grainy_grain_noise_kernel(
     texture2d<float, access::read> inTex [[texture(0)]],
@@ -633,7 +773,11 @@ kernel void grainy_grain_noise_kernel(
     inCoord.y = clamp(inCoord.y, 0, int(inTex.get_height()) - 1);
 
     float4 src = inTex.read(uint2(inCoord));
-    if (u.grainModel == 0) {
+    bool hasArtifacts = (u.dustAmount > 0.002f)
+        || (u.scratchAmount > 0.002f)
+        || (u.paperTextureAmount > 0.002f)
+        || (u.chemicalIrregularity > 0.002f);
+    if (u.grainModel == 0 && !hasArtifacts) {
         outTex.write(src, gid);
         return;
     }
@@ -644,6 +788,10 @@ kernel void grainy_grain_noise_kernel(
     float2 globalCoord = float2(
         u.outputOriginX + float(gid.x) - u.fullOriginX,
         ((u.outputMaxY - 1.0f) - float(gid.y)) - u.fullOriginY
+    );
+    float2 uv = float2(
+        globalCoord.x / max(u.fullWidth, 1.0f),
+        globalCoord.y / max(u.fullHeight, 1.0f)
     );
     float cell = max(u.grainCellPixels, 0.75f);
     float2 gCoord = globalCoord / cell;
@@ -681,6 +829,61 @@ kernel void grainy_grain_noise_kernel(
             * (u.digitalNoiseIntensity * u.digitalChromaRatio * 0.14f * shadowBoost);
 
         p += float3(lumaNoise) + chromaNoise;
+    }
+
+    // Organic film artifacts (resolution-independent, luma-masked so highlights/blacks remain clean)
+    if (u.dustAmount > 0.002f) {
+        float2 dGrid = floor(uv * 140.0f);
+        float dRnd = hash21(dGrid, u.seed);
+        float dDensity = clamp(u.dustAmount, 0.0f, 1.0f) * 0.035f;
+        float appear = step(1.0f - dDensity, dRnd);
+        if (appear > 0.5f) {
+            float2 speckCenter = (dGrid + float2(
+                hash21(dGrid, u.seed + 11.3f),
+                hash21(dGrid, u.seed + 29.7f)
+            )) / 140.0f;
+            float dist = length(uv - speckCenter);
+            float radius = mix(0.0012f, 0.0036f, hash21(dGrid, u.seed + 43.1f));
+            float speck = 1.0f - smoothstep(radius * 0.55f, radius, dist);
+            float dustVis = smoothstep(0.08f, 0.35f, luma) * (1.0f - smoothstep(0.86f, 0.99f, luma));
+            float polarity = (hash21(dGrid, u.seed + 61.7f) < 0.65f) ? -0.09f : 0.07f;
+            p += float3(polarity * speck * dustVis);
+        }
+    }
+
+    if (u.scratchAmount > 0.002f) {
+        float scratchVis = smoothstep(0.15f, 0.45f, luma) * (1.0f - smoothstep(0.88f, 0.99f, luma));
+        float scratchAccum = 0.0f;
+        int maxLines = clamp(int(ceil(u.scratchAmount * 4.0f)), 1, 3);
+        for (int i = 0; i < 3; i++) {
+            if (i >= maxLines) break;
+            float sSeed = u.seed + float(i) * 19.3f;
+            float lineX = hash21(float2(sSeed, 1.0f), 0.0f);
+            float wave = sin(uv.y * 9.0f + sSeed) * 0.0018f;
+            float width = mix(0.0005f, 0.0015f, hash21(float2(sSeed, 2.0f), 0.0f));
+            float line = 1.0f - smoothstep(width, width * 2.0f, fabs(uv.x - (lineX + wave)));
+            float segmentMask = step(0.35f, hash21(float2(floor(uv.y * 36.0f), sSeed), 0.0f));
+            scratchAccum += line * segmentMask;
+        }
+        if (scratchAccum > 0.001f) {
+            float polarity = (hash21(float2(floor(uv.x * 100.0f), u.seed), 0.0f) < 0.7f) ? -0.10f : 0.07f;
+            p += float3(polarity * min(scratchAccum, 1.0f) * scratchVis * clamp(u.scratchAmount * 1.4f, 0.0f, 1.0f));
+        }
+    }
+
+    if (u.chemicalIrregularity > 0.002f) {
+        float n1 = valueNoise2D(uv * 2.6f, u.seed + 5.1f) - 0.5f;
+        float n2 = valueNoise2D(uv * 4.4f + float2(0.3f, 0.7f), u.seed + 13.7f) - 0.5f;
+        float irr = (n1 * 0.6f + n2 * 0.4f) * clamp(u.chemicalIrregularity, 0.0f, 1.0f);
+        float midMask = 1.0f - fabs(luma - 0.5f) * 1.8f;
+        p += float3(irr * 0.042f, irr * 0.036f, irr * 0.026f) * max(midMask, 0.15f);
+    }
+
+    if (u.paperTextureAmount > 0.002f) {
+        float f1 = valueNoise2D(uv * 22.0f, 3.0f) - 0.5f;
+        float f2 = valueNoise2D(uv * 68.0f, 9.0f) - 0.5f;
+        float weave = (f1 * 0.65f + f2 * 0.35f) * clamp(u.paperTextureAmount, 0.0f, 1.0f) * 0.045f;
+        p += float3(weave);
     }
 
     float3 outLinear = perceptualToLinear3(clamp(p, 0.0f, 1.0f));

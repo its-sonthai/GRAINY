@@ -9,6 +9,7 @@ public final class MetalShaderLibrary: @unchecked Sendable {
     public enum KernelFunction: String, CaseIterable, Sendable {
         case technicalSDRGuard = "grainy_technical_sdr_guard_kernel"
         case colorTone = "grainy_color_tone_kernel"
+        case lut3D = "grainy_lut3d_kernel"
         case highlightExtract = "grainy_highlight_extract_kernel"
         case glowComposite = "grainy_glow_composite_kernel"
         case lensOptics = "grainy_lens_optics_kernel"

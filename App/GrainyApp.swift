@@ -35,6 +35,9 @@ struct GrainyApp: App {
         WindowGroup {
             RootTabView(container: container)
                 .modelContainer(modelContainer)
+                .onOpenURL { url in
+                    container.handleDeepLink(url)
+                }
         }
     }
 }

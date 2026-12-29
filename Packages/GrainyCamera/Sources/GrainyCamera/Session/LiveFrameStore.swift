@@ -27,12 +27,21 @@ public struct SendablePixelBuffer: @unchecked Sendable {
     }
 }
 
-/// Phase 3+ GPU live frame filter extension point supporting composable (profile, filmStock, recipe)
+/// Phase 3+ GPU live frame filter extension point supporting composable (profile, filmStock, recipe, lens, LUT)
 /// as well as Stage A technical color-managed Normal Mode rendering.
 public protocol LiveFrameFiltering: Sendable {
     func renderNormalLiveFrame(_ input: CIImage) -> CIImage
     func renderLiveFrame(_ input: CIImage, profile: CameraProfile, recipe: CameraRecipe?) -> CIImage
     func renderLiveFrame(_ input: CIImage, profile: CameraProfile, filmStock: FilmStock?, recipe: CameraRecipe?) -> CIImage
+    func renderLiveFrame(
+        _ input: CIImage,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        lensAttachment: OpticalLensAttachment,
+        customLUTURL: URL?,
+        customLUTStrength: Float
+    ) -> CIImage
 }
 
 public extension LiveFrameFiltering {
@@ -42,6 +51,18 @@ public extension LiveFrameFiltering {
 
     func renderLiveFrame(_ input: CIImage, profile: CameraProfile, filmStock: FilmStock?, recipe: CameraRecipe?) -> CIImage {
         renderLiveFrame(input, profile: profile, recipe: recipe)
+    }
+
+    func renderLiveFrame(
+        _ input: CIImage,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        lensAttachment: OpticalLensAttachment,
+        customLUTURL: URL?,
+        customLUTStrength: Float
+    ) -> CIImage {
+        renderLiveFrame(input, profile: profile, filmStock: filmStock, recipe: recipe)
     }
 }
 
@@ -62,6 +83,9 @@ public final class LiveFrameStore: Sendable {
         public let activeProfile: CameraProfile?
         public let activeFilmStock: FilmStock?
         public let activeRecipe: CameraRecipe?
+        public let activeLensAttachment: OpticalLensAttachment
+        public let customLUTURL: URL?
+        public let customLUTStrength: Float
         public let isNormalMode: Bool
         public let filter: any LiveFrameFiltering
     }
@@ -72,6 +96,9 @@ public final class LiveFrameStore: Sendable {
         var activeProfile: CameraProfile?
         var activeFilmStock: FilmStock?
         var activeRecipe: CameraRecipe?
+        var activeLensAttachment: OpticalLensAttachment = .standard
+        var customLUTURL: URL? = nil
+        var customLUTStrength: Float = 0.0
         var isNormalMode: Bool = false
         var filter: any LiveFrameFiltering
     }
@@ -126,6 +153,21 @@ public final class LiveFrameStore: Sendable {
         }
     }
 
+    public func updateActiveLensAttachment(_ lens: OpticalLensAttachment) {
+        lock.withLock { state in
+            state.activeLensAttachment = lens
+            state.generation &+= 1
+        }
+    }
+
+    public func updateCustomLUT(fileURL: URL?, strength: Float) {
+        lock.withLock { state in
+            state.customLUTURL = fileURL
+            state.customLUTStrength = strength
+            state.generation &+= 1
+        }
+    }
+
     public func updateFilter(_ filter: any LiveFrameFiltering) {
         lock.withLock { state in
             state.filter = filter
@@ -148,6 +190,9 @@ public final class LiveFrameStore: Sendable {
                 activeProfile: state.activeProfile,
                 activeFilmStock: state.activeFilmStock,
                 activeRecipe: state.activeRecipe,
+                activeLensAttachment: state.activeLensAttachment,
+                customLUTURL: state.customLUTURL,
+                customLUTStrength: state.customLUTStrength,
                 isNormalMode: state.isNormalMode,
                 filter: state.filter
             )

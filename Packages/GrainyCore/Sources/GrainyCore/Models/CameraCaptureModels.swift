@@ -26,6 +26,7 @@ public struct CameraCapabilities: Equatable, Hashable, Sendable {
     public let availableRearLenses: [CameraLensChoice]
     public let hasFrontCamera: Bool
     public let isFlashSupported: Bool
+    public let isLivePhotoSupported: Bool
     public let minZoomFactor: Double
     public let maxZoomFactor: Double
     public let minExposureBias: Float
@@ -35,6 +36,7 @@ public struct CameraCapabilities: Equatable, Hashable, Sendable {
         availableRearLenses: [CameraLensChoice] = [.wide],
         hasFrontCamera: Bool = true,
         isFlashSupported: Bool = true,
+        isLivePhotoSupported: Bool = false,
         minZoomFactor: Double = 1.0,
         maxZoomFactor: Double = 6.0,
         minExposureBias: Float = -2.0,
@@ -43,6 +45,7 @@ public struct CameraCapabilities: Equatable, Hashable, Sendable {
         self.availableRearLenses = availableRearLenses
         self.hasFrontCamera = hasFrontCamera
         self.isFlashSupported = isFlashSupported
+        self.isLivePhotoSupported = isLivePhotoSupported
         self.minZoomFactor = minZoomFactor
         self.maxZoomFactor = maxZoomFactor
         self.minExposureBias = minExposureBias
@@ -53,6 +56,7 @@ public struct CameraCapabilities: Equatable, Hashable, Sendable {
         availableRearLenses: [],
         hasFrontCamera: false,
         isFlashSupported: false,
+        isLivePhotoSupported: false,
         minZoomFactor: 1.0,
         maxZoomFactor: 1.0,
         minExposureBias: -2.0,
@@ -60,7 +64,7 @@ public struct CameraCapabilities: Equatable, Hashable, Sendable {
     )
 }
 
-/// Parameters submitted when capturing a full-resolution still photograph.
+/// Parameters submitted when capturing a full-resolution still photograph (or paired Live Photo).
 public struct PhotoCaptureRequest: Sendable {
     public let cameraProfile: CameraProfile
     public let aspectRatio: AspectRatioPreset
@@ -68,6 +72,7 @@ public struct PhotoCaptureRequest: Sendable {
     public let dateStampStyle: DateStampStyle
     public let preferredFormat: ExportFormat
     public let includeLocationMetadata: Bool
+    public let captureLivePhoto: Bool
 
     public init(
         cameraProfile: CameraProfile,
@@ -75,7 +80,8 @@ public struct PhotoCaptureRequest: Sendable {
         flashMode: FlashMode,
         dateStampStyle: DateStampStyle? = nil,
         preferredFormat: ExportFormat = .heif,
-        includeLocationMetadata: Bool = false
+        includeLocationMetadata: Bool = false,
+        captureLivePhoto: Bool = false
     ) {
         self.cameraProfile = cameraProfile
         self.aspectRatio = aspectRatio
@@ -83,6 +89,7 @@ public struct PhotoCaptureRequest: Sendable {
         self.dateStampStyle = dateStampStyle ?? cameraProfile.framing.defaultDateStamp
         self.preferredFormat = preferredFormat
         self.includeLocationMetadata = includeLocationMetadata
+        self.captureLivePhoto = captureLivePhoto
     }
 }
 
@@ -94,6 +101,7 @@ public struct CapturedPhotoPayload: Sendable {
     public let pixelHeight: Int
     public let exif: PhotoEXIFSummary
     public let capturedAt: Date
+    public let livePhotoMovieURL: URL?
 
     public init(
         data: Data,
@@ -101,7 +109,8 @@ public struct CapturedPhotoPayload: Sendable {
         pixelWidth: Int,
         pixelHeight: Int,
         exif: PhotoEXIFSummary,
-        capturedAt: Date = Date()
+        capturedAt: Date = Date(),
+        livePhotoMovieURL: URL? = nil
     ) {
         self.data = data
         self.fileExtension = fileExtension
@@ -109,5 +118,6 @@ public struct CapturedPhotoPayload: Sendable {
         self.pixelHeight = pixelHeight
         self.exif = exif
         self.capturedAt = capturedAt
+        self.livePhotoMovieURL = livePhotoMovieURL
     }
 }

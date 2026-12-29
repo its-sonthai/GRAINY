@@ -12,6 +12,9 @@ public struct CameraViewfinderSurface: View {
     private let aspectRatio: AspectRatioPreset
     private let flashMode: FlashMode
     private let dateStampStyle: DateStampStyle
+    private let dateStampFormat: DateStampFormat
+    private let dateStampPosition: DateStampPosition
+    private let instantFrameStyle: InstantFrameStyle
     private let currentZoomFactor: Double
     private let minZoomFactor: Double
     private let maxZoomFactor: Double
@@ -40,6 +43,9 @@ public struct CameraViewfinderSurface: View {
         aspectRatio: AspectRatioPreset,
         flashMode: FlashMode = .auto,
         dateStampStyle: DateStampStyle? = nil,
+        dateStampFormat: DateStampFormat = .apostropheYMD,
+        dateStampPosition: DateStampPosition = .bottomRight,
+        instantFrameStyle: InstantFrameStyle = .none,
         currentZoomFactor: Double,
         minZoomFactor: Double,
         maxZoomFactor: Double,
@@ -61,6 +67,9 @@ public struct CameraViewfinderSurface: View {
         self.aspectRatio = aspectRatio
         self.flashMode = flashMode
         self.dateStampStyle = dateStampStyle ?? activeCamera.framing.defaultDateStamp
+        self.dateStampFormat = dateStampFormat
+        self.dateStampPosition = dateStampPosition
+        self.instantFrameStyle = instantFrameStyle
         self.currentZoomFactor = currentZoomFactor
         self.minZoomFactor = minZoomFactor
         self.maxZoomFactor = maxZoomFactor
@@ -104,8 +113,16 @@ public struct CameraViewfinderSurface: View {
                         profile: activeCamera,
                         flashMode: flashMode,
                         dateStamp: dateStampStyle,
+                        dateStampFormat: dateStampFormat,
+                        dateStampPosition: dateStampPosition,
                         isFlashCharging: isFlashCharging,
                         activeSimulationLabel: activeSimulationLabel
+                    )
+                } else if dateStampStyle != .none {
+                    LiveDateStampOverlay(
+                        style: dateStampStyle,
+                        format: dateStampFormat,
+                        position: dateStampPosition
                     )
                 }
 
@@ -154,6 +171,28 @@ public struct CameraViewfinderSurface: View {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
                     .allowsHitTesting(false)
+            }
+            .padding(
+                instantFrameStyle == .none
+                    ? EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+                    : EdgeInsets(top: 14, leading: 12, bottom: 38, trailing: 12)
+            )
+            .background {
+                if instantFrameStyle != .none {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(GrainyColors.fromHex(instantFrameStyle.borderHex))
+                        .overlay(alignment: .bottom) {
+                            Text(activeCamera.displayName)
+                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                .tracking(1.6)
+                                .foregroundStyle(
+                                    instantFrameStyle.isDarkBorder
+                                        ? GrainyColors.warmWhite.opacity(0.55)
+                                        : GrainyColors.warmBlack.opacity(0.45)
+                                )
+                                .padding(.bottom, 12)
+                        }
+                }
             }
             .contentShape(Rectangle())
             .gesture(
@@ -359,6 +398,8 @@ private struct OpticalViewfinderGuides: View {
     let profile: CameraProfile
     let flashMode: FlashMode
     let dateStamp: DateStampStyle
+    let dateStampFormat: DateStampFormat
+    let dateStampPosition: DateStampPosition
     let isFlashCharging: Bool
     let activeSimulationLabel: String?
 
@@ -650,19 +691,44 @@ private struct OpticalViewfinderGuides: View {
                 }
 
                 if dateStamp != .none {
-                    VStack {
-                        Spacer()
-                        HStack {
-                            Spacer()
-                            Text(Self.currentQuartzDateStamp())
-                                .font(GrainyTypography.instrumentReadout)
-                                .monospacedDigit()
-                                .foregroundStyle(Self.stampColor(for: dateStamp))
-                                .shadow(color: Self.stampColor(for: dateStamp).opacity(0.5), radius: 3)
-                                .padding(14)
-                        }
-                    }
+                    LiveDateStampOverlay(
+                        style: dateStamp,
+                        format: dateStampFormat,
+                        position: dateStampPosition
+                    )
                 }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct LiveDateStampOverlay: View {
+    let style: DateStampStyle
+    let format: DateStampFormat
+    let position: DateStampPosition
+
+    var body: some View {
+        VStack {
+            if position == .bottomLeft || position == .bottomRight {
+                Spacer()
+            }
+            HStack {
+                if position == .bottomRight || position == .topRight {
+                    Spacer()
+                }
+                Text(format.format(.now))
+                    .font(GrainyTypography.instrumentReadout)
+                    .monospacedDigit()
+                    .foregroundStyle(Self.stampColor(for: style))
+                    .shadow(color: Self.stampColor(for: style).opacity(0.5), radius: 3)
+                    .padding(14)
+                if position == .bottomLeft || position == .topLeft {
+                    Spacer()
+                }
+            }
+            if position == .topLeft || position == .topRight {
+                Spacer()
             }
         }
         .allowsHitTesting(false)
@@ -673,15 +739,8 @@ private struct OpticalViewfinderGuides: View {
         case .quartzAmber: GrainyColors.meterAmber
         case .ccdRed: GrainyColors.safelightCrimson
         case .classicWhite: GrainyColors.ivoryPrimary
+        case .ccdIceBlue: Color(red: 0.42, green: 0.72, blue: 0.96)
         case .none: .clear
         }
-    }
-
-    private static func currentQuartzDateStamp(date: Date = .now) -> String {
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        let year = (components.year ?? 2026) % 100
-        let month = components.month ?? 1
-        let day = components.day ?? 1
-        return String(format: "'%02d %02d %02d", year, month, day)
     }
 }

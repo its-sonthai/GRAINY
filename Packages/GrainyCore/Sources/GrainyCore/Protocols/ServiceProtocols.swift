@@ -71,17 +71,53 @@ public protocol CameraCaptureServicing: Sendable {
     func selectLens(_ lens: CameraLensChoice) async throws -> CameraCapabilities
     func setZoomFactor(_ displayFactor: Double) async throws -> Double
     func setExposureBias(_ ev: Float) async throws
+    func setHardwareWhiteBalance(_ mode: HardwareWhiteBalanceMode, customKelvin: Float) async throws
+    func setFrontCameraMirrored(_ mirrored: Bool) async
     func focusAndExpose(at normalizedPoint: NormalizedPoint) async throws
     func updateActiveProfile(_ profile: CameraProfile) async
     func updateActiveFilmStock(_ filmStock: FilmStock?) async
     func updateActiveRecipe(_ recipe: CameraRecipe?) async
+    func updateActiveLensAttachment(_ lens: OpticalLensAttachment) async
+    func updateCustomLUT(fileURL: URL?, strength: Float) async
     func updateNormalMode(_ isNormalMode: Bool) async
     func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload
 }
 
 public extension CameraCaptureServicing {
+    func setHardwareWhiteBalance(_ mode: HardwareWhiteBalanceMode, customKelvin: Float) async throws {}
+    func setFrontCameraMirrored(_ mirrored: Bool) async {}
     func updateActiveFilmStock(_ filmStock: FilmStock?) async {}
+    func updateActiveLensAttachment(_ lens: OpticalLensAttachment) async {}
+    func updateCustomLUT(fileURL: URL?, strength: Float) async {}
     func updateNormalMode(_ isNormalMode: Bool) async {}
+}
+
+/// Optional per-capture optical, physical print framing, watermark, and 3D `.cube` LUT modifiers.
+public struct CaptureRenderOptions: Sendable, Hashable {
+    public let lensAttachment: OpticalLensAttachment
+    public let instantFrame: InstantFrameStyle
+    public let dateStampFormat: DateStampFormat
+    public let dateStampPosition: DateStampPosition
+    public let customLUTURL: URL?
+    public let customLUTStrength: Float
+
+    public init(
+        lensAttachment: OpticalLensAttachment = .standard,
+        instantFrame: InstantFrameStyle = .none,
+        dateStampFormat: DateStampFormat = .apostropheYMD,
+        dateStampPosition: DateStampPosition = .bottomRight,
+        customLUTURL: URL? = nil,
+        customLUTStrength: Float = 0.85
+    ) {
+        self.lensAttachment = lensAttachment
+        self.instantFrame = instantFrame
+        self.dateStampFormat = dateStampFormat
+        self.dateStampPosition = dateStampPosition
+        self.customLUTURL = customLUTURL
+        self.customLUTStrength = customLUTStrength
+    }
+
+    public static let `default` = CaptureRenderOptions()
 }
 
 /// Phase 3+ Core Image & Metal GPU rendering engine boundary.
@@ -111,6 +147,18 @@ public protocol ImageSimulationServicing: Sendable {
         aspectRatio: AspectRatioPreset,
         dateStampOverride: DateStampStyle?
     ) async throws -> CapturedPhotoPayload
+
+    /// Extended render entry point carrying lens attachment, Polaroid frame, date stamp format/position, and 3D `.cube` LUT.
+    func renderStyledFinalPhoto(
+        from original: CapturedPhotoPayload,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle?,
+        options: CaptureRenderOptions,
+        isNormalMode: Bool
+    ) async throws -> CapturedPhotoPayload
 }
 
 public extension ImageSimulationServicing {
@@ -120,6 +168,33 @@ public extension ImageSimulationServicing {
         dateStampOverride: DateStampStyle? = nil
     ) async throws -> CapturedPhotoPayload {
         original
+    }
+
+    func renderStyledFinalPhoto(
+        from original: CapturedPhotoPayload,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle?,
+        options: CaptureRenderOptions,
+        isNormalMode: Bool
+    ) async throws -> CapturedPhotoPayload {
+        if isNormalMode {
+            return try await renderNormalFinalPhoto(
+                from: original,
+                aspectRatio: aspectRatio,
+                dateStampOverride: dateStampOverride
+            )
+        }
+        return try await renderFinalPhoto(
+            from: original,
+            profile: profile,
+            filmStock: filmStock,
+            recipe: recipe,
+            aspectRatio: aspectRatio,
+            dateStampOverride: dateStampOverride
+        )
     }
     func renderFinalPhoto(
         from original: CapturedPhotoPayload,
@@ -285,6 +360,10 @@ public protocol PhotoLibraryExporting: Sendable {
         fileURL: URL,
         variant: PhotoExportVariant
     ) async throws
+    func exportLivePhotoToLibrary(
+        photoFileURL: URL,
+        pairedMovieURL: URL
+    ) async throws
     func exportImageDataToLibrary(
         _ data: Data,
         fileExtension: String
@@ -299,6 +378,12 @@ public protocol PhotoLibraryExporting: Sendable {
         suggestedFileName: String,
         fileExtension: String
     ) async throws -> URL
+}
+
+public extension PhotoLibraryExporting {
+    func exportLivePhotoToLibrary(photoFileURL: URL, pairedMovieURL: URL) async throws {
+        try await exportPhotoToLibrary(fileURL: photoFileURL, variant: .processedFullResolution)
+    }
 }
 
 public struct ContactSheetFrameInput: Sendable {

@@ -60,6 +60,35 @@ public final class PhotoLibraryExporter: PhotoLibraryExporting {
         }
     }
 
+    public func exportLivePhotoToLibrary(
+        photoFileURL: URL,
+        pairedMovieURL: URL
+    ) async throws {
+        var status = authorizationStatus()
+        if status == .notDetermined {
+            status = await requestAddOnlyAuthorization()
+        }
+        guard status == .authorized || status == .limited else {
+            throw GrainyError.photoLibraryPermissionDenied
+        }
+
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                let photoOptions = PHAssetResourceCreationOptions()
+                photoOptions.shouldMoveFile = false
+                request.addResource(with: .photo, fileURL: photoFileURL, options: photoOptions)
+
+                let movieOptions = PHAssetResourceCreationOptions()
+                movieOptions.shouldMoveFile = false
+                request.addResource(with: .pairedVideo, fileURL: pairedMovieURL, options: movieOptions)
+            }
+            AppLogger.storage.info("Exported Live Photo pair to Apple Photos")
+        } catch {
+            throw GrainyError.photoExportFailed(reason: error.localizedDescription)
+        }
+    }
+
     public func exportImageDataToLibrary(
         _ data: Data,
         fileExtension: String = "jpg"

@@ -24,6 +24,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var isConfigured = false
     private var currentLens: CameraLensChoice = .wide
+    private var mirrorFrontCamera = true
     private var wideBaselineZoomFactor: Double = 1.0
     private var inFlightProcessors: [Int64: PhotoCaptureProcessor] = [:]
     private var notificationObservers: [any NSObjectProtocol] = []
@@ -188,6 +189,72 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         }
     }
 
+    public func setHardwareWhiteBalance(_ mode: HardwareWhiteBalanceMode, customKelvin: Float) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            sessionQueue.async { [weak self] in
+                guard let self, let device = self.activeDevice else {
+                    continuation.resume(throwing: GrainyError.cameraSessionNotRunning)
+                    return
+                }
+                do {
+                    try device.lockForConfiguration()
+                    defer { device.unlockForConfiguration() }
+
+                    switch mode {
+                    case .auto:
+                        if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                            device.whiteBalanceMode = .continuousAutoWhiteBalance
+                        }
+                    case .daylight, .cloudy, .fluorescent, .incandescent, .manualKelvin:
+                        if device.isWhiteBalanceModeSupported(.locked) {
+                            let targetK = mode.targetKelvin(customKelvin: customKelvin)
+                            let rawGains = device.deviceWhiteBalanceGains(
+                                for: AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                                    temperature: targetK,
+                                    tint: 0
+                                )
+                            )
+                            let maxGain = device.maxWhiteBalanceGain
+                            let clamped = AVCaptureDevice.WhiteBalanceGains(
+                                redGain: min(max(rawGains.redGain, 1.0), maxGain),
+                                greenGain: min(max(rawGains.greenGain, 1.0), maxGain),
+                                blueGain: min(max(rawGains.blueGain, 1.0), maxGain)
+                            )
+                            device.setWhiteBalanceModeLocked(with: clamped, completionHandler: nil)
+                        }
+                    }
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: GrainyError.cameraConfigurationFailed(reason: error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    public func setFrontCameraMirrored(_ mirrored: Bool) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            sessionQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume()
+                    return
+                }
+                self.mirrorFrontCamera = mirrored
+                let shouldMirror = (self.activeDevice?.position == .front) && mirrored
+                if let videoConnection = self.videoDataOutput.connection(with: .video),
+                   videoConnection.isVideoMirroringSupported {
+                    videoConnection.automaticallyAdjustsVideoMirroring = false
+                    videoConnection.isVideoMirrored = shouldMirror
+                }
+                if let photoConnection = self.photoOutput.connection(with: .video),
+                   photoConnection.isVideoMirroringSupported {
+                    photoConnection.automaticallyAdjustsVideoMirroring = false
+                    photoConnection.isVideoMirrored = shouldMirror
+                }
+                continuation.resume()
+            }
+        }
+    }
+
     public func focusAndExpose(at normalizedPoint: NormalizedPoint) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             sessionQueue.async { [weak self] in
@@ -239,6 +306,14 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         frameStore.updateNormalMode(isNormalMode)
     }
 
+    public func updateActiveLensAttachment(_ lens: OpticalLensAttachment) async {
+        frameStore.updateActiveLensAttachment(lens)
+    }
+
+    public func updateCustomLUT(fileURL: URL?, strength: Float) async {
+        frameStore.updateCustomLUT(fileURL: fileURL, strength: strength)
+    }
+
     public func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload {
         try await withCheckedThrowingContinuation { continuation in
             sessionQueue.async { [weak self] in
@@ -254,7 +329,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
                     }
                     if photoConnection.isVideoMirroringSupported {
                         photoConnection.automaticallyAdjustsVideoMirroring = false
-                        photoConnection.isVideoMirrored = (self.activeDevice?.position == .front)
+                        photoConnection.isVideoMirrored = (self.activeDevice?.position == .front) && self.mirrorFrontCamera
                     }
                 }
 
@@ -269,6 +344,13 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
 
                 settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
                 settings.photoQualityPrioritization = self.photoOutput.maxPhotoQualityPrioritization
+
+                let captureLive = request.captureLivePhoto && self.photoOutput.isLivePhotoCaptureEnabled
+                if captureLive {
+                    let movieURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("grainy_raw_live_\(UUID().uuidString).mov")
+                    settings.livePhotoMovieFileURL = movieURL
+                }
 
                 let desiredFlash: AVCaptureDevice.FlashMode = switch request.flashMode {
                 case .off: .off
@@ -285,6 +367,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
                 let processor = PhotoCaptureProcessor(
                     fileExtension: useHEIF ? "heic" : "jpg",
                     requestedFlashOn: settings.flashMode == .on,
+                    expectLivePhotoMovie: captureLive,
                     continuation: continuation
                 ) { [weak self] finishedID in
                     guard let strongSelf = self else { return }
@@ -338,6 +421,9 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         }
         captureSession.addOutput(photoOutput)
         photoOutput.maxPhotoQualityPrioritization = .quality
+        if photoOutput.isLivePhotoCaptureSupported {
+            photoOutput.isLivePhotoCaptureEnabled = true
+        }
 
         configureActiveDeviceOpticsOnQueue(device)
         installSessionObserversOnQueue()
@@ -394,7 +480,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
             }
             if videoConnection.isVideoMirroringSupported {
                 videoConnection.automaticallyAdjustsVideoMirroring = false
-                videoConnection.isVideoMirrored = (device.position == .front)
+                videoConnection.isVideoMirrored = (device.position == .front) && mirrorFrontCamera
             }
         }
 
@@ -493,6 +579,7 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
             availableRearLenses: rearLenses,
             hasFrontCamera: hasFront,
             isFlashSupported: flashSupported,
+            isLivePhotoSupported: photoOutput.isLivePhotoCaptureSupported,
             minZoomFactor: minDisplay,
             maxZoomFactor: maxDisplay,
             minExposureBias: max(device.minExposureTargetBias, -2.0),

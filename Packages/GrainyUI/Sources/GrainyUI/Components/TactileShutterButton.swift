@@ -4,6 +4,7 @@ import SwiftUI
 /// Physical double-ring shutter button modeled directly after iconic compact and 35mm release buttons.
 public struct TactileShutterButton: View {
     private let shutterStyle: ShutterFeedbackStyle
+    private let isInstantCamera: Bool
     private let isEnabled: Bool
     private let hapticsEnabled: Bool
     private let soundEnabled: Bool
@@ -13,12 +14,14 @@ public struct TactileShutterButton: View {
 
     public init(
         shutterStyle: ShutterFeedbackStyle,
+        isInstantCamera: Bool = false,
         isEnabled: Bool = true,
         hapticsEnabled: Bool = true,
         soundEnabled: Bool = false,
         action: @escaping @MainActor () -> Void
     ) {
         self.shutterStyle = shutterStyle
+        self.isInstantCamera = isInstantCamera
         self.isEnabled = isEnabled
         self.hapticsEnabled = hapticsEnabled
         self.soundEnabled = soundEnabled
@@ -30,6 +33,7 @@ public struct TactileShutterButton: View {
             guard isEnabled else { return }
             GrainyHaptics.shutterRelease(
                 style: shutterStyle,
+                isInstantCamera: isInstantCamera,
                 enabled: hapticsEnabled,
                 soundEnabled: soundEnabled
             )

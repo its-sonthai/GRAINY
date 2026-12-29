@@ -137,6 +137,21 @@ struct RootTabView: View {
                         },
                         onOpenPaywall: { context in
                             container.router.presentPaywall(context)
+                        },
+                        onMirrorFrontCameraChanged: { mirrored in
+                            container.cameraViewModel.setFrontCameraMirrored(mirrored)
+                        },
+                        onImportCubeLUT: { url in
+                            container.cameraViewModel.importCubeLUT(from: url)
+                        },
+                        onSelectActiveLUT: { lut in
+                            container.cameraViewModel.selectActiveLUT(lut)
+                        },
+                        onLUTStrengthChanged: { strength in
+                            container.cameraViewModel.setActiveLUTStrength(strength)
+                        },
+                        onDeleteImportedLUT: { lut in
+                            container.cameraViewModel.deleteImportedLUT(lut)
                         }
                     )
                 }

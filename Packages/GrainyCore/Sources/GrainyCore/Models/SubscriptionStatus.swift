@@ -381,6 +381,55 @@ public enum AppLanguage: String, Codable, CaseIterable, Hashable, Sendable, Iden
     }
 }
 
+/// Per-camera retained shooting state persisted when Retain Settings toggles are enabled.
+public struct CameraSavedSnapshot: Codable, Hashable, Sendable {
+    public var exposureBiasEV: Double
+    public var lensAttachment: OpticalLensAttachment
+    public var instantFrame: InstantFrameStyle
+    public var aspectRatio: AspectRatioPreset
+    public var hardwareWBMode: HardwareWhiteBalanceMode
+    public var hardwareWBCustomKelvin: Float
+
+    public init(
+        exposureBiasEV: Double = 0.0,
+        lensAttachment: OpticalLensAttachment = .standard,
+        instantFrame: InstantFrameStyle = .none,
+        aspectRatio: AspectRatioPreset = .threeByTwo,
+        hardwareWBMode: HardwareWhiteBalanceMode = .auto,
+        hardwareWBCustomKelvin: Float = 5500
+    ) {
+        self.exposureBiasEV = exposureBiasEV
+        self.lensAttachment = lensAttachment
+        self.instantFrame = instantFrame
+        self.aspectRatio = aspectRatio
+        self.hardwareWBMode = hardwareWBMode
+        self.hardwareWBCustomKelvin = hardwareWBCustomKelvin
+    }
+}
+
+/// Optional user-imported `.cube` 3D LUT metadata persisted in settings.
+public struct ImportedCubeLUT: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var fileName: String
+    public var gridSize: Int
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        fileName: String,
+        gridSize: Int,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.fileName = fileName
+        self.gridSize = gridSize
+        self.createdAt = createdAt
+    }
+}
+
 public struct AppSettings: Codable, Hashable, Sendable {
     public var saveOriginalPhotos: Bool
     public var exportFormat: ExportFormat
@@ -391,6 +440,21 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var analyticsEnabled: Bool
     public var showFramelines: Bool
     public var showCompositionGrid: Bool
+    public var mirrorFrontCamera: Bool
+    public var livePhotoEnabled: Bool
+    public var dateStampFormat: DateStampFormat
+    public var dateStampPosition: DateStampPosition
+    public var retainExposure: Bool
+    public var retainLensAttachment: Bool
+    public var retainInstantFrame: Bool
+    public var retainWhiteBalance: Bool
+    public var cameraShelfOrderIDs: [String]
+    public var favoriteCameraIDs: [String]
+    public var hiddenCameraIDs: [String]
+    public var cameraSnapshots: [String: CameraSavedSnapshot]
+    public var importedLUTs: [ImportedCubeLUT]
+    public var activeLUTID: UUID?
+    public var activeLUTStrength: Float
     public var language: AppLanguage
     public var lastSelectedCameraID: String?
     public var lastSelectedFilmStockID: String?
@@ -406,6 +470,21 @@ public struct AppSettings: Codable, Hashable, Sendable {
         analyticsEnabled: Bool = true,
         showFramelines: Bool = true,
         showCompositionGrid: Bool = false,
+        mirrorFrontCamera: Bool = true,
+        livePhotoEnabled: Bool = false,
+        dateStampFormat: DateStampFormat = .apostropheYMD,
+        dateStampPosition: DateStampPosition = .bottomRight,
+        retainExposure: Bool = false,
+        retainLensAttachment: Bool = false,
+        retainInstantFrame: Bool = true,
+        retainWhiteBalance: Bool = false,
+        cameraShelfOrderIDs: [String] = [],
+        favoriteCameraIDs: [String] = [],
+        hiddenCameraIDs: [String] = [],
+        cameraSnapshots: [String: CameraSavedSnapshot] = [:],
+        importedLUTs: [ImportedCubeLUT] = [],
+        activeLUTID: UUID? = nil,
+        activeLUTStrength: Float = 0.85,
         language: AppLanguage = .english,
         lastSelectedCameraID: String? = nil,
         lastSelectedFilmStockID: String? = nil,
@@ -420,6 +499,21 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.analyticsEnabled = analyticsEnabled
         self.showFramelines = showFramelines
         self.showCompositionGrid = showCompositionGrid
+        self.mirrorFrontCamera = mirrorFrontCamera
+        self.livePhotoEnabled = livePhotoEnabled
+        self.dateStampFormat = dateStampFormat
+        self.dateStampPosition = dateStampPosition
+        self.retainExposure = retainExposure
+        self.retainLensAttachment = retainLensAttachment
+        self.retainInstantFrame = retainInstantFrame
+        self.retainWhiteBalance = retainWhiteBalance
+        self.cameraShelfOrderIDs = cameraShelfOrderIDs
+        self.favoriteCameraIDs = favoriteCameraIDs
+        self.hiddenCameraIDs = hiddenCameraIDs
+        self.cameraSnapshots = cameraSnapshots
+        self.importedLUTs = importedLUTs
+        self.activeLUTID = activeLUTID
+        self.activeLUTStrength = activeLUTStrength
         self.language = language
         self.lastSelectedCameraID = lastSelectedCameraID
         self.lastSelectedFilmStockID = lastSelectedFilmStockID
@@ -436,6 +530,21 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case analyticsEnabled
         case showFramelines
         case showCompositionGrid
+        case mirrorFrontCamera
+        case livePhotoEnabled
+        case dateStampFormat
+        case dateStampPosition
+        case retainExposure
+        case retainLensAttachment
+        case retainInstantFrame
+        case retainWhiteBalance
+        case cameraShelfOrderIDs
+        case favoriteCameraIDs
+        case hiddenCameraIDs
+        case cameraSnapshots
+        case importedLUTs
+        case activeLUTID
+        case activeLUTStrength
         case language
         case lastSelectedCameraID
         case lastSelectedFilmStockID
@@ -453,6 +562,21 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.analyticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .analyticsEnabled) ?? true
         self.showFramelines = try container.decodeIfPresent(Bool.self, forKey: .showFramelines) ?? true
         self.showCompositionGrid = try container.decodeIfPresent(Bool.self, forKey: .showCompositionGrid) ?? false
+        self.mirrorFrontCamera = try container.decodeIfPresent(Bool.self, forKey: .mirrorFrontCamera) ?? true
+        self.livePhotoEnabled = try container.decodeIfPresent(Bool.self, forKey: .livePhotoEnabled) ?? false
+        self.dateStampFormat = try container.decodeIfPresent(DateStampFormat.self, forKey: .dateStampFormat) ?? .apostropheYMD
+        self.dateStampPosition = try container.decodeIfPresent(DateStampPosition.self, forKey: .dateStampPosition) ?? .bottomRight
+        self.retainExposure = try container.decodeIfPresent(Bool.self, forKey: .retainExposure) ?? false
+        self.retainLensAttachment = try container.decodeIfPresent(Bool.self, forKey: .retainLensAttachment) ?? false
+        self.retainInstantFrame = try container.decodeIfPresent(Bool.self, forKey: .retainInstantFrame) ?? true
+        self.retainWhiteBalance = try container.decodeIfPresent(Bool.self, forKey: .retainWhiteBalance) ?? false
+        self.cameraShelfOrderIDs = try container.decodeIfPresent([String].self, forKey: .cameraShelfOrderIDs) ?? []
+        self.favoriteCameraIDs = try container.decodeIfPresent([String].self, forKey: .favoriteCameraIDs) ?? []
+        self.hiddenCameraIDs = try container.decodeIfPresent([String].self, forKey: .hiddenCameraIDs) ?? []
+        self.cameraSnapshots = try container.decodeIfPresent([String: CameraSavedSnapshot].self, forKey: .cameraSnapshots) ?? [:]
+        self.importedLUTs = try container.decodeIfPresent([ImportedCubeLUT].self, forKey: .importedLUTs) ?? []
+        self.activeLUTID = try container.decodeIfPresent(UUID.self, forKey: .activeLUTID)
+        self.activeLUTStrength = try container.decodeIfPresent(Float.self, forKey: .activeLUTStrength) ?? 0.85
         self.language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .english
         self.lastSelectedCameraID = try container.decodeIfPresent(String.self, forKey: .lastSelectedCameraID)
         self.lastSelectedFilmStockID = try container.decodeIfPresent(String.self, forKey: .lastSelectedFilmStockID)

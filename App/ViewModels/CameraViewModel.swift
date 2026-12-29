@@ -28,6 +28,10 @@ public final class CameraViewModel {
     public private(set) var availableFilmStocks: [FilmStock]
     public private(set) var activeCamera: CameraProfile
     public private(set) var isNormalModeEnabled: Bool = false
+    public private(set) var activeLensAttachment: OpticalLensAttachment = .standard
+    public private(set) var activeInstantFrame: InstantFrameStyle = .none
+    public private(set) var hardwareWBMode: HardwareWhiteBalanceMode = .auto
+    public private(set) var hardwareWBCustomKelvin: Float = 5500
     public private(set) var activeFilmStock: FilmStock? = nil
     public private(set) var activeSimulation: FilmSimulationType = .proviaStandard
     public private(set) var activeRecipe: CameraRecipe? = nil
@@ -47,6 +51,8 @@ public final class CameraViewModel {
     public private(set) var countdownRemaining: Int? = nil
     public private(set) var lastCapturedPhoto: CapturedPhoto? = nil
     public private(set) var lastCapturedThumbnailData: Data? = nil
+    public private(set) var lastLivePhotoMovieURL: URL? = nil
+    public private(set) var isImportingPhoto: Bool = false
 
     public var selectedCategoryFilter: CameraCategory? = nil
     public var selectedCollectionGroupFilter: CameraCollectionGroup? = nil
@@ -59,6 +65,8 @@ public final class CameraViewModel {
     public var isExposureDialVisible: Bool = false
     public var isQuickControlDrawerVisible: Bool = false
     public var isCameraSwitcherPresented: Bool = false
+    public var isCameraShelfManagerPresented: Bool = false
+    public var isWatermarkConfigPresented: Bool = false
     public var isFilmSelectorPresented: Bool = false
     public var isCameraSpecsPresented: Bool = false
     public var isCalibrationMatrixPresented: Bool = false
@@ -105,6 +113,7 @@ public final class CameraViewModel {
         self.flashMode = initial.flash.defaultMode
         self.aspectRatio = initial.framing.defaultAspectRatio
         self.dateStampStyle = initial.framing.defaultDateStamp
+        self.activeInstantFrame = initial.experience.shootingMode == .instant ? .classicWhite : .none
         self.exposureBiasEV = Double(initial.toneResponse.exposureEV)
 
         if !isRunningTests,
@@ -132,6 +141,106 @@ public final class CameraViewModel {
             list = list.filter { $0.category == filter }
         }
         return list
+    }
+
+    public var dateStampFormat: DateStampFormat {
+        settingsStore.settings.dateStampFormat
+    }
+
+    public var dateStampPosition: DateStampPosition {
+        settingsStore.settings.dateStampPosition
+    }
+
+    public var activeCustomLUT: ImportedCubeLUT? {
+        guard let activeID = settingsStore.settings.activeLUTID else { return nil }
+        return settingsStore.settings.importedLUTs.first(where: { $0.id == activeID })
+    }
+
+    public var activeCustomLUTURL: URL? {
+        activeCustomLUT.map { CubeLUTManager.fileURL(for: $0) }
+    }
+
+    public var activeCustomLUTStrength: Float {
+        settingsStore.settings.activeLUTStrength
+    }
+
+    /// All cameras sorted according to user's custom Camera Shelf Manager order.
+    public var allShelfOrderedCameras: [CameraProfile] {
+        let savedOrder = settingsStore.settings.cameraShelfOrderIDs
+        guard !savedOrder.isEmpty else { return availableCameras }
+        let byID = Dictionary(uniqueKeysWithValues: availableCameras.map { ($0.id, $0) })
+        var ordered: [CameraProfile] = savedOrder.compactMap { byID[$0] }
+        let included = Set(ordered.map(\.id))
+        for cam in availableCameras where !included.contains(cam.id) {
+            ordered.append(cam)
+        }
+        return ordered
+    }
+
+    /// Favorite cameras pinned by user (excluding hidden cameras).
+    public var favoriteShelfCameras: [CameraProfile] {
+        let favs = Set(settingsStore.settings.favoriteCameraIDs)
+        let hidden = Set(settingsStore.settings.hiddenCameraIDs)
+        return allShelfOrderedCameras.filter { favs.contains($0.id) && !hidden.contains($0.id) }
+    }
+
+    /// Visible cameras in a collection group following user's custom shelf order & visibility toggles.
+    public func shelfCameras(in group: CameraCollectionGroup) -> [CameraProfile] {
+        let hidden = Set(settingsStore.settings.hiddenCameraIDs)
+        let visible = allShelfOrderedCameras.filter { $0.experience.collectionGroup == group && !hidden.contains($0.id) }
+        return visible
+    }
+
+    public func isCameraFavorite(_ cameraID: String) -> Bool {
+        settingsStore.settings.favoriteCameraIDs.contains(cameraID)
+    }
+
+    public func isCameraHidden(_ cameraID: String) -> Bool {
+        settingsStore.settings.hiddenCameraIDs.contains(cameraID)
+    }
+
+    public func toggleCameraFavorite(_ cameraID: String) {
+        var favs = settingsStore.settings.favoriteCameraIDs
+        if let idx = favs.firstIndex(of: cameraID) {
+            favs.remove(at: idx)
+        } else {
+            favs.append(cameraID)
+        }
+        settingsStore.settings.favoriteCameraIDs = favs
+    }
+
+    public func toggleCameraHidden(_ cameraID: String) {
+        var hidden = Set(settingsStore.settings.hiddenCameraIDs)
+        if hidden.contains(cameraID) {
+            hidden.remove(cameraID)
+        } else {
+            // Always keep at least 1 camera visible on the shelf
+            let remainingVisible = availableCameras.count - (hidden.count + 1)
+            guard remainingVisible >= 1 else {
+                statusNotice = "Keep at least one camera visible on your shelf."
+                return
+            }
+            hidden.insert(cameraID)
+        }
+        settingsStore.settings.hiddenCameraIDs = Array(hidden)
+    }
+
+    public func moveCameraShelf(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var ids = allShelfOrderedCameras.map(\.id)
+        let moving = source.sorted().map { ids[$0] }
+        for index in source.sorted(by: >) {
+            ids.remove(at: index)
+        }
+        let adjustedDest = destination - source.filter { $0 < destination }.count
+        let clampedDest = min(max(adjustedDest, 0), ids.count)
+        ids.insert(contentsOf: moving, at: clampedDest)
+        settingsStore.settings.cameraShelfOrderIDs = ids
+    }
+
+    public func resetCameraShelfOrder() {
+        settingsStore.settings.cameraShelfOrderIDs = []
+        settingsStore.settings.favoriteCameraIDs = []
+        settingsStore.settings.hiddenCameraIDs = []
     }
 
     public var isDigitalSimulationMode: Bool {
@@ -217,9 +326,12 @@ public final class CameraViewModel {
         await loadLatestFilmstripThumbnail()
 
         authorizationStatus = await cameraService.authorizationStatus()
+        await cameraService.setFrontCameraMirrored(settingsStore.settings.mirrorFrontCamera)
         await cameraService.updateActiveProfile(activeCamera)
         await cameraService.updateActiveFilmStock(activeFilmStock)
         await cameraService.updateActiveRecipe(activeRecipe)
+        await cameraService.updateActiveLensAttachment(activeLensAttachment)
+        await cameraService.updateCustomLUT(fileURL: activeCustomLUTURL, strength: activeCustomLUTStrength)
         await cameraService.updateNormalMode(isNormalModeEnabled)
 
         if authorizationStatus == .authorized {
@@ -316,11 +428,15 @@ public final class CameraViewModel {
             currentZoomFactor = selectedLens.zoomFactor
             sessionState = .running
             statusNotice = nil
+            await cameraService.setFrontCameraMirrored(settingsStore.settings.mirrorFrontCamera)
             await cameraService.updateActiveProfile(activeCamera)
             await cameraService.updateActiveFilmStock(activeFilmStock)
             await cameraService.updateActiveRecipe(activeRecipe)
+            await cameraService.updateActiveLensAttachment(activeLensAttachment)
+            await cameraService.updateCustomLUT(fileURL: activeCustomLUTURL, strength: activeCustomLUTStrength)
             await cameraService.updateNormalMode(isNormalModeEnabled)
             try? await cameraService.setExposureBias(hardwareExposureBiasDelta)
+            try? await cameraService.setHardwareWhiteBalance(hardwareWBMode, customKelvin: hardwareWBCustomKelvin)
         } catch let error as GrainyError {
             switch error {
             case .cameraHardwareUnavailable:
@@ -364,9 +480,14 @@ public final class CameraViewModel {
             return
         }
 
+        saveCurrentCameraSnapshotIfNeeded()
+
         isNormalModeEnabled = true
         activeRecipe = nil
         activeFilmStock = nil
+        activeLensAttachment = .standard
+        activeInstantFrame = .none
+        hardwareWBMode = .auto
         dateStampStyle = .none
         exposureBiasEV = 0.0
         isQuickControlDrawerVisible = false
@@ -380,8 +501,11 @@ public final class CameraViewModel {
             await service.updateNormalMode(true)
             await service.updateActiveFilmStock(nil)
             await service.updateActiveRecipe(nil)
+            await service.updateActiveLensAttachment(.standard)
+            await service.updateCustomLUT(fileURL: nil, strength: 0.0)
             if isRunning {
                 try? await service.setExposureBias(0.0)
+                try? await service.setHardwareWhiteBalance(.auto, customKelvin: 5500)
             }
             await analytics.track(event: "normal_mode_selected", parameters: [:])
         }
@@ -396,6 +520,18 @@ public final class CameraViewModel {
         }
     }
 
+    private func saveCurrentCameraSnapshotIfNeeded() {
+        guard !isNormalModeEnabled else { return }
+        settingsStore.settings.cameraSnapshots[activeCamera.id] = CameraSavedSnapshot(
+            exposureBiasEV: exposureBiasEV,
+            lensAttachment: activeLensAttachment,
+            instantFrame: activeInstantFrame,
+            aspectRatio: aspectRatio,
+            hardwareWBMode: hardwareWBMode,
+            hardwareWBCustomKelvin: hardwareWBCustomKelvin
+        )
+    }
+
     public func selectCamera(_ profile: CameraProfile, ignoreRollLock: Bool = false) {
         if !ignoreRollLock, let roll = activeFilmRoll, roll.cameraID != profile.id {
             statusNotice = "Roll \"\(roll.title)\" is locked to \(roll.cameraDisplayName). Finish or unload the roll to switch cameras."
@@ -405,6 +541,8 @@ public final class CameraViewModel {
             statusNotice = "\(profile.displayName) requires GRAINY Pro or its Camera Pack."
             return
         }
+
+        saveCurrentCameraSnapshotIfNeeded()
 
         isNormalModeEnabled = false
         activeCamera = profile
@@ -420,7 +558,24 @@ public final class CameraViewModel {
         flashMode = profile.flash.defaultMode
         aspectRatio = profile.framing.defaultAspectRatio
         dateStampStyle = profile.framing.defaultDateStamp
-        exposureBiasEV = Double(profile.toneResponse.exposureEV)
+
+        // Apply per-camera Retain Settings if user enabled them; otherwise apply clean profile defaults.
+        let snapshot = settingsStore.settings.cameraSnapshots[profile.id]
+        exposureBiasEV = (settingsStore.settings.retainExposure ? snapshot?.exposureBiasEV : nil)
+            ?? Double(profile.toneResponse.exposureEV)
+        activeLensAttachment = (settingsStore.settings.retainLensAttachment ? snapshot?.lensAttachment : nil)
+            ?? .standard
+        let defaultFrame: InstantFrameStyle = profile.experience.shootingMode == .instant ? .classicWhite : .none
+        activeInstantFrame = (settingsStore.settings.retainInstantFrame ? snapshot?.instantFrame : nil)
+            ?? defaultFrame
+        if settingsStore.settings.retainWhiteBalance, let snap = snapshot {
+            hardwareWBMode = snap.hardwareWBMode
+            hardwareWBCustomKelvin = snap.hardwareWBCustomKelvin
+        } else {
+            hardwareWBMode = .auto
+            hardwareWBCustomKelvin = 5500
+        }
+
         settingsStore.settings.lastSelectedCameraID = profile.id
         statusNotice = nil
 
@@ -428,7 +583,12 @@ public final class CameraViewModel {
         let analytics = analyticsService
         let cameraID = profile.id
         let stock = activeFilmStock
+        let lens = activeLensAttachment
+        let lutURL = activeCustomLUTURL
+        let lutStrength = activeCustomLUTStrength
         let ev = hardwareExposureBiasDelta
+        let wbMode = hardwareWBMode
+        let wbKelvin = hardwareWBCustomKelvin
         let isRunning = (sessionState == .running)
 
         Task {
@@ -436,8 +596,11 @@ public final class CameraViewModel {
             await service.updateActiveProfile(profile)
             await service.updateActiveFilmStock(stock)
             await service.updateActiveRecipe(nil)
+            await service.updateActiveLensAttachment(lens)
+            await service.updateCustomLUT(fileURL: lutURL, strength: lutStrength)
             if isRunning {
                 try? await service.setExposureBias(ev)
+                try? await service.setHardwareWhiteBalance(wbMode, customKelvin: wbKelvin)
             }
             await analytics.track(event: "camera_selected", parameters: ["camera_id": cameraID])
         }
@@ -630,6 +793,198 @@ public final class CameraViewModel {
         dateStampStyle = dateStampStyle.next
     }
 
+    public func selectDateStampStyle(_ style: DateStampStyle) {
+        dateStampStyle = style
+    }
+
+    public func selectDateStampFormat(_ format: DateStampFormat) {
+        settingsStore.settings.dateStampFormat = format
+    }
+
+    public func cycleDateStampFormat() {
+        settingsStore.settings.dateStampFormat = settingsStore.settings.dateStampFormat.next
+    }
+
+    public func selectDateStampPosition(_ position: DateStampPosition) {
+        settingsStore.settings.dateStampPosition = position
+    }
+
+    public func cycleDateStampPosition() {
+        settingsStore.settings.dateStampPosition = settingsStore.settings.dateStampPosition.next
+    }
+
+    /// Selects a GPU optical lens attachment (Fisheye circular, Wide Fisheye, ND Filter, Vintage Glass, Prism) live.
+    public func selectLensAttachment(_ lens: OpticalLensAttachment) {
+        if isNormalModeEnabled && lens != .standard {
+            isNormalModeEnabled = false
+            let service = cameraService
+            Task { await service.updateNormalMode(false) }
+        }
+        activeLensAttachment = lens
+        saveCurrentCameraSnapshotIfNeeded()
+        let service = cameraService
+        Task {
+            await service.updateActiveLensAttachment(lens)
+        }
+    }
+
+    /// Selects or cycles a physical Polaroid / Instant print frame.
+    public func selectInstantFrame(_ style: InstantFrameStyle) {
+        activeInstantFrame = style
+        saveCurrentCameraSnapshotIfNeeded()
+    }
+
+    public func cycleInstantFrame() {
+        selectInstantFrame(activeInstantFrame.next)
+    }
+
+    /// Locks or unlocks physical iPhone camera ISP white balance.
+    public func selectHardwareWhiteBalance(_ mode: HardwareWhiteBalanceMode, customKelvin: Float? = nil) {
+        hardwareWBMode = mode
+        if let customKelvin {
+            hardwareWBCustomKelvin = min(max(customKelvin, 2500), 8000)
+        }
+        saveCurrentCameraSnapshotIfNeeded()
+        guard sessionState == .running else { return }
+        let service = cameraService
+        let k = hardwareWBCustomKelvin
+        Task {
+            try? await service.setHardwareWhiteBalance(mode, customKelvin: k)
+        }
+    }
+
+    public func cycleHardwareWhiteBalance() {
+        selectHardwareWhiteBalance(hardwareWBMode.next)
+    }
+
+    /// Updates front-camera selfie mirror setting immediately on AVFoundation connections.
+    public func setFrontCameraMirrored(_ mirrored: Bool) {
+        settingsStore.settings.mirrorFrontCamera = mirrored
+        let service = cameraService
+        Task {
+            await service.setFrontCameraMirrored(mirrored)
+        }
+    }
+
+    /// Toggles Live Photo capture mode.
+    public func toggleLivePhoto() {
+        settingsStore.settings.livePhotoEnabled.toggle()
+        statusNotice = settingsStore.settings.livePhotoEnabled
+            ? "Live Photo enabled (paired motion video graded in Metal)."
+            : "Live Photo disabled."
+    }
+
+    /// Imports an Adobe `.cube` 3D LUT file, validates it, stores it locally, and activates it live in Metal.
+    public func importCubeLUT(from url: URL) {
+        do {
+            let imported = try CubeLUTManager.importCubeFile(from: url)
+            settingsStore.settings.importedLUTs.insert(imported, at: 0)
+            selectActiveLUT(imported)
+            statusNotice = "Imported 3D LUT \"\(imported.name)\" (\(imported.gridSize)³)."
+        } catch {
+            statusNotice = error.localizedDescription
+        }
+    }
+
+    public func selectActiveLUT(_ lut: ImportedCubeLUT?) {
+        settingsStore.settings.activeLUTID = lut?.id
+        let url = lut.map { CubeLUTManager.fileURL(for: $0) }
+        let strength = settingsStore.settings.activeLUTStrength
+        let service = cameraService
+        Task {
+            await service.updateCustomLUT(fileURL: url, strength: url == nil ? 0.0 : strength)
+        }
+    }
+
+    public func setActiveLUTStrength(_ strength: Float) {
+        let clamped = min(max(strength, 0.0), 1.0)
+        settingsStore.settings.activeLUTStrength = clamped
+        guard let url = activeCustomLUTURL else { return }
+        let service = cameraService
+        Task {
+            await service.updateCustomLUT(fileURL: url, strength: clamped)
+        }
+    }
+
+    public func deleteImportedLUT(_ lut: ImportedCubeLUT) {
+        CubeLUTManager.deleteLUT(lut)
+        settingsStore.settings.importedLUTs.removeAll { $0.id == lut.id }
+        if settingsStore.settings.activeLUTID == lut.id {
+            selectActiveLUT(nil)
+        }
+    }
+
+    /// Imports an existing photograph from Apple Photos directly on the Camera screen,
+    /// renders it through the active camera / lens / frame / date stamp / LUT / Normal pipeline, and saves it to the Vault.
+    public func importPhotoFromLibrary(data: Data) async {
+        guard !data.isEmpty, !isImportingPhoto else { return }
+        isImportingPhoto = true
+        defer { isImportingPhoto = false }
+
+        let extracted = EXIFMetadataExtractor.extract(from: data, fallbackFlashFired: false)
+        let originalPayload = CapturedPhotoPayload(
+            data: data,
+            fileExtension: "jpg",
+            pixelWidth: extracted.pixelWidth,
+            pixelHeight: extracted.pixelHeight,
+            exif: extracted.exif,
+            capturedAt: Date()
+        )
+
+        let renderOptions = CaptureRenderOptions(
+            lensAttachment: activeLensAttachment,
+            instantFrame: activeInstantFrame,
+            dateStampFormat: dateStampFormat,
+            dateStampPosition: dateStampPosition,
+            customLUTURL: activeCustomLUTURL,
+            customLUTStrength: activeCustomLUTStrength
+        )
+
+        do {
+            let processedPayload = try await simulationService.renderStyledFinalPhoto(
+                from: originalPayload,
+                profile: activeCamera,
+                filmStock: activeFilmStock,
+                recipe: activeRecipe,
+                aspectRatio: aspectRatio,
+                dateStampOverride: dateStampStyle,
+                options: renderOptions,
+                isNormalMode: isNormalModeEnabled
+            )
+
+            let resolvedSimulationName: String? = if isNormalModeEnabled {
+                "Normal (Neutral)"
+            } else if let fuji = activeRecipe?.fujifilmSettings {
+                fuji.filmSimulation.displayName
+            } else if isDigitalSimulationMode {
+                activeSimulation.displayName
+            } else {
+                nil
+            }
+
+            let savedPhoto = try await photoVault.persistCapture(
+                originalPayload: originalPayload,
+                processedPayload: processedPayload,
+                camera: activeCamera,
+                recipe: isNormalModeEnabled ? nil : activeRecipe,
+                aspectRatio: aspectRatio,
+                saveOriginal: settingsStore.settings.saveOriginalPhotos,
+                filmRollID: nil,
+                frameNumber: nil,
+                filmStock: isNormalModeEnabled ? nil : activeFilmStock,
+                simulationName: resolvedSimulationName
+            )
+
+            try photoStore?.insert(savedPhoto)
+            lastCapturedPhoto = savedPhoto
+            lastCapturedThumbnailData = await photoVault.loadData(for: savedPhoto.thumbnailRelativePath)
+            let label = isNormalModeEnabled ? "Normal (Neutral)" : activeCamera.displayName
+            statusNotice = "Developed imported photo with \(label)."
+        } catch {
+            statusNotice = error.localizedDescription
+        }
+    }
+
     public func applyExposureBias(_ ev: Double) {
         exposureBiasEV = ev
         guard sessionState == .running else { return }
@@ -762,28 +1117,32 @@ public final class CameraViewModel {
             flashMode: capabilities.isFlashSupported ? flashMode : .off,
             dateStampStyle: dateStampStyle,
             preferredFormat: settingsStore.settings.exportFormat,
-            includeLocationMetadata: settingsStore.settings.includeLocationMetadata
+            includeLocationMetadata: settingsStore.settings.includeLocationMetadata,
+            captureLivePhoto: settingsStore.settings.livePhotoEnabled && capabilities.isLivePhotoSupported
+        )
+
+        let renderOptions = CaptureRenderOptions(
+            lensAttachment: activeLensAttachment,
+            instantFrame: activeInstantFrame,
+            dateStampFormat: dateStampFormat,
+            dateStampPosition: dateStampPosition,
+            customLUTURL: activeCustomLUTURL,
+            customLUTStrength: activeCustomLUTStrength
         )
 
         do {
             let originalPayload = try await cameraService.capturePhoto(request)
-            let processedPayload: CapturedPhotoPayload
-            if isNormalModeEnabled {
-                processedPayload = try await simulationService.renderNormalFinalPhoto(
-                    from: originalPayload,
-                    aspectRatio: aspectRatio,
-                    dateStampOverride: dateStampStyle
-                )
-            } else {
-                processedPayload = try await simulationService.renderFinalPhoto(
-                    from: originalPayload,
-                    profile: activeCamera,
-                    filmStock: activeFilmStock,
-                    recipe: activeRecipe,
-                    aspectRatio: aspectRatio,
-                    dateStampOverride: dateStampStyle
-                )
-            }
+            let processedPayload = try await simulationService.renderStyledFinalPhoto(
+                from: originalPayload,
+                profile: activeCamera,
+                filmStock: activeFilmStock,
+                recipe: activeRecipe,
+                aspectRatio: aspectRatio,
+                dateStampOverride: dateStampStyle,
+                options: renderOptions,
+                isNormalMode: isNormalModeEnabled
+            )
+            lastLivePhotoMovieURL = processedPayload.livePhotoMovieURL
 
             let rollForCapture = isNormalModeEnabled ? nil : activeFilmRoll
             let nextFrameNumber = rollForCapture.map { $0.capturedCount + 1 }

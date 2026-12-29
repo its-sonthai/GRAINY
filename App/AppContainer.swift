@@ -256,6 +256,44 @@ public final class AppContainer {
         }
     }
 
+    /// Handles `grainy://` deep links from Home Screen WidgetKit launchers and Shortcuts:
+    /// - `grainy://camera?id=<cameraID>`
+    /// - `grainy://normal`
+    /// - `grainy://gallery`
+    /// - `grainy://lab`
+    public func handleDeepLink(_ url: URL) {
+        guard url.scheme?.lowercased() == "grainy" else { return }
+        let host = url.host?.lowercased() ?? ""
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let queryItems = components?.queryItems ?? []
+
+        switch host {
+        case "normal":
+            cameraViewModel.selectNormalMode(ignoreRollLock: true)
+            router.openCamera()
+        case "camera":
+            if let cameraID = queryItems.first(where: { $0.name == "id" || $0.name == "cameraId" })?.value,
+               let profile = catalogService.profile(for: cameraID) {
+                if cameraViewModel.isCameraLocked(profile) {
+                    let packID: String? = if case .cameraPack(let id) = profile.accessTier { id } else { nil }
+                    router.openCamera()
+                    router.presentPaywall(.lockedCamera(cameraName: profile.displayName, packID: packID))
+                } else {
+                    activateCameraInViewfinder(profile)
+                }
+            } else {
+                router.openCamera()
+            }
+        case "gallery":
+            router.openGallery()
+        case "lab":
+            router.openCamera()
+            cameraViewModel.isCameraLabPresented = true
+        default:
+            router.openCamera()
+        }
+    }
+
     /// Deep-link helper allowing Cameras, Film, or Profile to activate a camera profile and jump straight to the viewfinder.
     public func activateCameraInViewfinder(_ profile: CameraProfile) {
         cameraViewModel.selectCamera(profile)

@@ -24,6 +24,9 @@ actor MockCameraCaptureService: CameraCaptureServicing {
     private(set) var lastActiveProfileID: String?
     private(set) var lastActiveRecipeID: UUID?
     private(set) var lastNormalMode: Bool?
+    private(set) var lastLensAttachment: OpticalLensAttachment?
+    private(set) var lastHardwareWBMode: HardwareWhiteBalanceMode?
+    private(set) var lastFrontMirrored: Bool?
     private(set) var captureCallCount = 0
 
     init(
@@ -98,6 +101,18 @@ actor MockCameraCaptureService: CameraCaptureServicing {
 
     func updateNormalMode(_ isNormalMode: Bool) async {
         lastNormalMode = isNormalMode
+    }
+
+    func updateActiveLensAttachment(_ lens: OpticalLensAttachment) async {
+        lastLensAttachment = lens
+    }
+
+    func setHardwareWhiteBalance(_ mode: HardwareWhiteBalanceMode, customKelvin: Float) async throws {
+        lastHardwareWBMode = mode
+    }
+
+    func setFrontCameraMirrored(_ mirrored: Bool) async {
+        lastFrontMirrored = mirrored
     }
 
     func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload {

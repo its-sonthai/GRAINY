@@ -194,7 +194,10 @@ public struct MetalCameraPreviewView: UIViewRepresentable {
                         renderedImage,
                         profile: profile,
                         filmStock: snap.activeFilmStock,
-                        recipe: snap.activeRecipe
+                        recipe: snap.activeRecipe,
+                        lensAttachment: snap.activeLensAttachment,
+                        customLUTURL: snap.customLUTURL,
+                        customLUTStrength: snap.customLUTStrength
                     )
                     .cropped(to: bounds)
             }

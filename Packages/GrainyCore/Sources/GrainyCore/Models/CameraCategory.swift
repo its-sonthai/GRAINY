@@ -194,6 +194,7 @@ public enum DateStampStyle: String, Codable, CaseIterable, Hashable, Sendable, I
     case quartzAmber
     case ccdRed
     case classicWhite
+    case ccdIceBlue
 
     public var id: String { rawValue }
 
@@ -203,6 +204,7 @@ public enum DateStampStyle: String, Codable, CaseIterable, Hashable, Sendable, I
         case .quartzAmber: "AMBER"
         case .ccdRed: "RED"
         case .classicWhite: "WHITE"
+        case .ccdIceBlue: "ICE BLUE"
         }
     }
 
@@ -212,7 +214,315 @@ public enum DateStampStyle: String, Codable, CaseIterable, Hashable, Sendable, I
         case .quartzAmber: .ccdRed
         case .ccdRed: .classicWhite
         case .classicWhite: .none
+        case .ccdIceBlue: .none
         }
+    }
+}
+
+/// Six authentic LED/quartz date stamp typography formats inspired by 1990s–2000s film & CCD cameras.
+public enum DateStampFormat: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case apostropheYMD   // '26 12 29
+    case spaceMDY        // 12 29 26
+    case apostropheMDY   // 12 29 '26
+    case dotMDY          // 12.29.26
+    case slashDMY        // 29/12/26
+    case fullYearDot     // 2026.12.29
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .apostropheYMD: "'26 12 29"
+        case .spaceMDY: "12 29 26"
+        case .apostropheMDY: "12 29 '26"
+        case .dotMDY: "12.29.26"
+        case .slashDMY: "29/12/26"
+        case .fullYearDot: "2026.12.29"
+        }
+    }
+
+    public var next: DateStampFormat {
+        let all = Self.allCases
+        let idx = all.firstIndex(of: self) ?? 0
+        return all[(idx + 1) % all.count]
+    }
+
+    public func format(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let fullY = c.year ?? 2026
+        let y2 = fullY % 100
+        let m = c.month ?? 1
+        let d = c.day ?? 1
+        switch self {
+        case .apostropheYMD: return String(format: "'%02d %02d %02d", y2, m, d)
+        case .spaceMDY: return String(format: "%d %2d %02d", m, d, y2)
+        case .apostropheMDY: return String(format: "%d %2d '%02d", m, d, y2)
+        case .dotMDY: return String(format: "%02d.%02d.%02d", m, d, y2)
+        case .slashDMY: return String(format: "%02d/%02d/%02d", d, m, y2)
+        case .fullYearDot: return String(format: "%04d.%02d.%02d", fullY, m, d)
+        }
+    }
+}
+
+/// Corner placement for burned-in quartz/CCD date stamps.
+public enum DateStampPosition: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case bottomRight
+    case bottomLeft
+    case topRight
+    case topLeft
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .bottomRight: "Bottom Right"
+        case .bottomLeft: "Bottom Left"
+        case .topRight: "Top Right"
+        case .topLeft: "Top Left"
+        }
+    }
+
+    public var shortCode: String {
+        switch self {
+        case .bottomRight: "BR"
+        case .bottomLeft: "BL"
+        case .topRight: "TR"
+        case .topLeft: "TL"
+        }
+    }
+
+    public var next: DateStampPosition {
+        let all = Self.allCases
+        let idx = all.firstIndex(of: self) ?? 0
+        return all[(idx + 1) % all.count]
+    }
+}
+
+/// Real GPU-rendered auxiliary lens attachments (Circular Fisheye, Wide Fisheye, ND Filter, Vintage Glass, Warm Prism).
+public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case standard
+    case fisheyeCircular
+    case fisheyeWide
+    case ndFilter
+    case vintageGlass
+    case warmPrism
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .standard: "Standard"
+        case .fisheyeCircular: "Fisheye"
+        case .fisheyeWide: "Wide Fish"
+        case .ndFilter: "ND Filter"
+        case .vintageGlass: "Vintage"
+        case .warmPrism: "Prism"
+        }
+    }
+
+    public var shortCode: String {
+        switch self {
+        case .standard: "STD"
+        case .fisheyeCircular: "FISH"
+        case .fisheyeWide: "WFISH"
+        case .ndFilter: "ND"
+        case .vintageGlass: "VINT"
+        case .warmPrism: "PRISM"
+        }
+    }
+
+    public var accentHex: String {
+        switch self {
+        case .standard: "#96928B"
+        case .fisheyeCircular: "#1E1E1E"
+        case .fisheyeWide: "#4E6E8A"
+        case .ndFilter: "#3D444C"
+        case .vintageGlass: "#B57B4C"
+        case .warmPrism: "#C6643C"
+        }
+    }
+
+    /// 0 = off, 1 = circular equidistant fisheye with optical circle mask, 2 = full-frame wide fisheye
+    public var fisheyeModeCode: Int32 {
+        switch self {
+        case .fisheyeCircular: 1
+        case .fisheyeWide: 2
+        default: 0
+        }
+    }
+
+    /// Brown-Conrady radial distortion coefficient (positive = barrel distortion)
+    public var barrelDistortion: Float {
+        switch self {
+        case .standard, .ndFilter: 0.0
+        case .fisheyeCircular: 0.35
+        case .fisheyeWide: 0.42
+        case .vintageGlass: 0.14
+        case .warmPrism: 0.08
+        }
+    }
+
+    public var exposureDeltaEV: Float {
+        switch self {
+        case .ndFilter: -0.60
+        case .vintageGlass: -0.05
+        default: 0.0
+        }
+    }
+
+    public var highlightRolloffBoost: Float {
+        switch self {
+        case .ndFilter: 0.28
+        default: 0.0
+        }
+    }
+
+    public var extraVignette: Float {
+        switch self {
+        case .standard: 0.0
+        case .fisheyeCircular: 0.0
+        case .fisheyeWide: 0.18
+        case .ndFilter: 0.06
+        case .vintageGlass: 0.20
+        case .warmPrism: 0.10
+        }
+    }
+
+    public var extraChromaticAberration: Float {
+        switch self {
+        case .standard, .ndFilter: 0.0
+        case .fisheyeCircular: 0.0014
+        case .fisheyeWide: 0.0012
+        case .vintageGlass: 0.0009
+        case .warmPrism: 0.0018
+        }
+    }
+
+    public var extraEdgeSoftness: Float {
+        switch self {
+        case .standard, .ndFilter: 0.0
+        case .fisheyeCircular, .fisheyeWide: 0.14
+        case .vintageGlass: 0.18
+        case .warmPrism: 0.12
+        }
+    }
+
+    public var extraBloom: Float {
+        switch self {
+        case .warmPrism: 0.16
+        case .vintageGlass: 0.06
+        default: 0.0
+        }
+    }
+}
+
+/// Resolution-independent physical instant/Polaroid paper print borders.
+public enum InstantFrameStyle: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case none
+    case classicWhite
+    case iceBlue
+    case matcha
+    case tangerine
+    case blossom
+    case obsidianBlack
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .none: "No Frame"
+        case .classicWhite: "Classic White"
+        case .iceBlue: "Ice Blue"
+        case .matcha: "Matcha"
+        case .tangerine: "Tangerine"
+        case .blossom: "Blossom"
+        case .obsidianBlack: "Obsidian"
+        }
+    }
+
+    public var shortCode: String {
+        switch self {
+        case .none: "OFF"
+        case .classicWhite: "WHT"
+        case .iceBlue: "ICE"
+        case .matcha: "MTC"
+        case .tangerine: "TNG"
+        case .blossom: "BLS"
+        case .obsidianBlack: "BLK"
+        }
+    }
+
+    public var borderHex: String {
+        switch self {
+        case .none: "#000000"
+        case .classicWhite: "#F4F2EC"
+        case .iceBlue: "#E6F1FA"
+        case .matcha: "#E7F0E4"
+        case .tangerine: "#FBF0E2"
+        case .blossom: "#F8E5EC"
+        case .obsidianBlack: "#171717"
+        }
+    }
+
+    public var isDarkBorder: Bool {
+        self == .obsidianBlack
+    }
+
+    public var next: InstantFrameStyle {
+        let all = Self.allCases
+        let idx = all.firstIndex(of: self) ?? 0
+        return all[(idx + 1) % all.count]
+    }
+}
+
+/// Hardware ISP white balance locking modes applied directly on AVCaptureDevice.
+public enum HardwareWhiteBalanceMode: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case auto
+    case daylight
+    case cloudy
+    case fluorescent
+    case incandescent
+    case manualKelvin
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .auto: "Auto WB"
+        case .daylight: "Daylight"
+        case .cloudy: "Cloudy"
+        case .fluorescent: "Fluorescent"
+        case .incandescent: "Tungsten"
+        case .manualKelvin: "Manual K"
+        }
+    }
+
+    public var shortCode: String {
+        switch self {
+        case .auto: "AWB"
+        case .daylight: "5500K"
+        case .cloudy: "6500K"
+        case .fluorescent: "4000K"
+        case .incandescent: "2800K"
+        case .manualKelvin: "MAN"
+        }
+    }
+
+    public func targetKelvin(customKelvin: Float) -> Float {
+        switch self {
+        case .auto: 5500
+        case .daylight: 5500
+        case .cloudy: 6500
+        case .fluorescent: 4000
+        case .incandescent: 2800
+        case .manualKelvin: min(max(customKelvin, 2500), 8000)
+        }
+    }
+
+    public var next: HardwareWhiteBalanceMode {
+        let all = Self.allCases
+        let idx = all.firstIndex(of: self) ?? 0
+        return all[(idx + 1) % all.count]
     }
 }
 

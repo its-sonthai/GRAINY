@@ -13,6 +13,7 @@ struct QuickCameraSwitcherSheet: View {
     let hapticsEnabled: Bool
     let onOpenCalibrationMatrix: () -> Void
     var onOpenManageCollection: () -> Void = {}
+    var onOpenWatermarkConfig: () -> Void = {}
     let onOpenCameraSpecs: () -> Void
     let onOpenCameraLab: () -> Void
     var onOpenPaywall: (PaywallContext) -> Void = { _ in }
@@ -81,13 +82,22 @@ struct QuickCameraSwitcherSheet: View {
             .padding(.top, 18)
             .padding(.bottom, 10)
 
-            // Scrollable camera shelves grouped by Digital, Analog & Special
+            // Scrollable camera shelves grouped by Favorites, Digital, Analog & Special
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
+                    let favorites = viewModel.favoriteShelfCameras
+                    if !favorites.isEmpty {
+                        cameraShelfRow(title: "Favorites", cameras: favorites, includeNormalTile: false)
+                    }
+
                     ForEach(CameraCollectionGroup.allCases) { group in
-                        let cameras = viewModel.availableCameras.filter { $0.experience.collectionGroup == group }
-                        if !cameras.isEmpty {
-                            cameraShelfRow(title: group.displayName, cameras: cameras)
+                        let cameras = viewModel.shelfCameras(in: group)
+                        if !cameras.isEmpty || group == .digital {
+                            cameraShelfRow(
+                                title: group.displayName,
+                                cameras: cameras,
+                                includeNormalTile: group == .digital
+                            )
                         }
                     }
 
@@ -119,7 +129,11 @@ struct QuickCameraSwitcherSheet: View {
 
     // MARK: - Camera Category Shelf Row
 
-    private func cameraShelfRow(title: String, cameras: [CameraProfile]) -> some View {
+    private func cameraShelfRow(
+        title: String,
+        cameras: [CameraProfile],
+        includeNormalTile: Bool
+    ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title)
@@ -134,7 +148,7 @@ struct QuickCameraSwitcherSheet: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    if title == CameraCollectionGroup.digital.displayName {
+                    if includeNormalTile {
                         normalNeutralCameraTile
                     }
 
@@ -212,58 +226,22 @@ struct QuickCameraSwitcherSheet: View {
         }
     }
 
-    // MARK: - Bottom Optical Orbs + Framing Toggles + Dismiss Chevron
+    // MARK: - Bottom Optical Lens Attachment Orbs + Polaroid Frame & Date Stamp Toggles
 
     private var bottomOpticalAndDismissDeck: some View {
         VStack(spacing: 14) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    if viewModel.isDigitalSimulationMode {
-                        // Fujifilm Simulation glass orbs
-                        ForEach(FilmSimulationType.allCases.prefix(7)) { sim in
-                            let selected = viewModel.activeDigitalFujifilmSettings.filmSimulation == sim
-                            let locked = viewModel.isSimulationLocked(sim)
-                            DazzOpticalAttachmentOrb(
-                                title: sim.shortCode,
-                                tintColor: GrainyColors.fromHex(sim.accentHex),
-                                isSelected: selected,
-                                isLocked: locked
-                            ) {
-                                GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                                if locked {
-                                    onOpenPaywall(.lockedSimulation(simulationName: sim.displayName))
-                                } else {
-                                    viewModel.selectFilmSimulation(sim)
-                                }
-                            }
-                        }
-                    } else if viewModel.activeCamera.experience.supportsFilmRollSelection {
-                        // Quick analog Film Stock orbs
-                        ForEach(viewModel.compatibleFilmStocks.prefix(6)) { stock in
-                            let selected = viewModel.activeFilmStock?.id == stock.id
-                            let locked = viewModel.isFilmStockLocked(stock)
-                            DazzOpticalAttachmentOrb(
-                                title: stock.code,
-                                tintColor: GrainyColors.fromHex(stock.accentHex),
-                                isSelected: selected,
-                                isLocked: locked
-                            ) {
-                                GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                                if locked {
-                                    onOpenPaywall(.lockedFilmStock(stockName: stock.name))
-                                } else {
-                                    viewModel.selectFilmStock(stock)
-                                }
-                            }
-                        }
-                    } else {
-                        // Quick optical profile cue for special cameras
+                    // GPU Optical Lens Attachments (Fisheye, Wide Fisheye, ND, Vintage, Prism)
+                    ForEach(OpticalLensAttachment.allCases) { lens in
+                        let selected = (!viewModel.isNormalModeEnabled && viewModel.activeLensAttachment == lens)
                         DazzOpticalAttachmentOrb(
-                            title: "SPECS",
-                            tintColor: GrainyColors.fromHex(viewModel.activeCamera.experience.accentHex),
-                            isSelected: false
+                            title: lens.shortCode,
+                            tintColor: GrainyColors.fromHex(lens.accentHex),
+                            isSelected: selected
                         ) {
-                            onOpenCameraSpecs()
+                            GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                            viewModel.selectLensAttachment(lens)
                         }
                     }
 
@@ -271,7 +249,17 @@ struct QuickCameraSwitcherSheet: View {
                         .fill(GrainyColors.mutedSilver)
                         .frame(width: 4, height: 4)
 
-                    // Circular hardware toggles: Aspect Ratio, Date Stamp, Recipe Studio
+                    // Circular hardware toggles: Instant Frame, Aspect Ratio, Date Stamp Studio, Recipe Studio
+                    circularHardwareToggle(
+                        title: viewModel.activeInstantFrame == .none ? "FRAME" : viewModel.activeInstantFrame.shortCode,
+                        isActive: viewModel.activeInstantFrame != .none
+                    ) {
+                        Image(systemName: "photo.artframe")
+                            .font(.system(size: 15, weight: .light))
+                    } action: {
+                        viewModel.cycleInstantFrame()
+                    }
+
                     circularHardwareToggle(
                         title: viewModel.aspectRatio.displayLabel,
                         isActive: false
@@ -289,7 +277,7 @@ struct QuickCameraSwitcherSheet: View {
                         Text(viewModel.dateStampStyle == .none ? "OFF" : "'26")
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     } action: {
-                        viewModel.cycleDateStampStyle()
+                        onOpenWatermarkConfig()
                     }
 
                     circularHardwareToggle(
@@ -531,5 +519,159 @@ struct CameraSpecsSheet: View {
                 }
             }
         }
+    }
+}
+
+/// Interactive Date Stamp (6 LED formats, 5 colors, 4 corners) & Polaroid Instant Frame customizer sheet.
+struct DateStampAndFrameSheet: View {
+    @Bindable var viewModel: CameraViewModel
+    let hapticsEnabled: Bool
+    var language: AppLanguage = .english
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    // Date Stamp Color
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.t("DATE STAMP COLOR", vi: "MÀU DẤU NGÀY", language: language))
+                            .font(GrainyTypography.sectionKicker)
+                            .foregroundStyle(GrainyColors.etchedSilver)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(DateStampStyle.allCases) { style in
+                                    let active = viewModel.dateStampStyle == style
+                                    Button {
+                                        GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                                        viewModel.selectDateStampStyle(style)
+                                    } label: {
+                                        Text(style.displayLabel)
+                                            .font(.system(size: 12, weight: active ? .semibold : .medium))
+                                            .foregroundStyle(active ? GrainyColors.warmBlack : GrainyColors.warmWhite)
+                                            .padding(.horizontal, 14)
+                                            .frame(height: 34)
+                                            .background(active ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    // 6 Authentic LED Date Stamp Formats
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.t("DATE FORMAT (6 STYLES)", vi: "ĐỊNH DẠNG NGÀY (6 KIỂU)", language: language))
+                            .font(GrainyTypography.sectionKicker)
+                            .foregroundStyle(GrainyColors.etchedSilver)
+
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(DateStampFormat.allCases) { format in
+                                let active = viewModel.dateStampFormat == format
+                                Button {
+                                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                                    viewModel.selectDateStampFormat(format)
+                                } label: {
+                                    Text(format.format(.now))
+                                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(active ? GrainyColors.warmBlack : GrainyColors.meterAmber)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 40)
+                                        .background(active ? GrainyColors.warmWhite : GrainyColors.charcoalPrimary)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    // 4 Corner Positions
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.t("CORNER POSITION", vi: "VỊ TRÍ GÓC", language: language))
+                            .font(GrainyTypography.sectionKicker)
+                            .foregroundStyle(GrainyColors.etchedSilver)
+
+                        HStack(spacing: 8) {
+                            ForEach(DateStampPosition.allCases) { pos in
+                                let active = viewModel.dateStampPosition == pos
+                                Button {
+                                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                                    viewModel.selectDateStampPosition(pos)
+                                } label: {
+                                    Text(pos.shortCode)
+                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(active ? GrainyColors.warmBlack : GrainyColors.warmWhite)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 36)
+                                        .background(active ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    // Polaroid / Instant Paper Print Frames
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.t("INSTANT PRINT FRAME", vi: "KHUNG ẢNH POLAROID", language: language))
+                            .font(GrainyTypography.sectionKicker)
+                            .foregroundStyle(GrainyColors.etchedSilver)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(InstantFrameStyle.allCases) { frame in
+                                    let active = viewModel.activeInstantFrame == frame
+                                    Button {
+                                        GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                                        viewModel.selectInstantFrame(frame)
+                                    } label: {
+                                        VStack(spacing: 6) {
+                                            RoundedRectangle(cornerRadius: 6)
+                                                .fill(frame == .none ? GrainyColors.darkGraphite : GrainyColors.fromHex(frame.borderHex))
+                                                .frame(width: 44, height: 52)
+                                                .overlay {
+                                                    if frame == .none {
+                                                        Image(systemName: "nosign")
+                                                            .font(.system(size: 14))
+                                                            .foregroundStyle(GrainyColors.etchedSilver)
+                                                    } else {
+                                                        RoundedRectangle(cornerRadius: 2)
+                                                            .fill(GrainyColors.charcoalPrimary)
+                                                            .padding(.top, 5)
+                                                            .padding(.horizontal, 5)
+                                                            .padding(.bottom, 14)
+                                                    }
+                                                }
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 6)
+                                                        .strokeBorder(active ? GrainyColors.meterAmber : Color.white.opacity(0.14), lineWidth: active ? 2 : 0.75)
+                                                )
+
+                                            Text(frame.shortCode)
+                                                .font(.system(size: 10, weight: active ? .semibold : .regular, design: .monospaced))
+                                                .foregroundStyle(active ? GrainyColors.warmWhite : GrainyColors.etchedSilver)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(GrainyColors.warmBlack.ignoresSafeArea())
+            .navigationTitle(L10n.t("Date Stamp & Frame", vi: "Dấu ngày & Khung ảnh", language: language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.t("Done", vi: "Xong", language: language)) { dismiss() }
+                        .foregroundStyle(GrainyColors.meterAmber)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }

@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import CoreImage
 import Foundation
@@ -96,7 +97,10 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         _ input: CIImage,
         profile: CameraProfile,
         filmStock: FilmStock? = nil,
-        recipe: CameraRecipe? = nil
+        recipe: CameraRecipe? = nil,
+        lensAttachment: OpticalLensAttachment = .standard,
+        customLUTURL: URL? = nil,
+        customLUTStrength: Float = 0.0
     ) -> CIImage {
         let nextSeed = liveSeedLock.withLock { counter -> Float in
             counter = (counter &+ 1) % 1024
@@ -108,6 +112,9 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             filmStock: filmStock,
             recipe: recipe,
             flashFired: false,
+            lensAttachment: lensAttachment,
+            customLUTURL: customLUTURL,
+            customLUTStrength: customLUTStrength,
             mode: .livePreview,
             seed: nextSeed
         )
@@ -120,6 +127,9 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         filmStock: FilmStock? = nil,
         recipe: CameraRecipe? = nil,
         flashFired: Bool = false,
+        lensAttachment: OpticalLensAttachment = .standard,
+        customLUTURL: URL? = nil,
+        customLUTStrength: Float = 0.0,
         mode: RenderQualityMode = .fullResolution,
         seed: Float = 17.0
     ) -> CIImage {
@@ -127,7 +137,10 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             profile: profile,
             filmStock: filmStock,
             recipe: recipe,
-            flashFired: flashFired
+            flashFired: flashFired,
+            lensAttachment: lensAttachment,
+            customLUTURL: customLUTURL,
+            customLUTStrength: customLUTStrength
         )
         return renderImage(
             input,
@@ -299,7 +312,29 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         aspectRatio: AspectRatioPreset,
         dateStampOverride: DateStampStyle? = nil
     ) async throws -> CapturedPhotoPayload {
-        try await fullResGate.run { [self] in
+        try await renderStyledFinalPhoto(
+            from: original,
+            profile: profile,
+            filmStock: filmStock,
+            recipe: recipe,
+            aspectRatio: aspectRatio,
+            dateStampOverride: dateStampOverride,
+            options: .default,
+            isNormalMode: false
+        )
+    }
+
+    public func renderStyledFinalPhoto(
+        from original: CapturedPhotoPayload,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        aspectRatio: AspectRatioPreset,
+        dateStampOverride: DateStampStyle?,
+        options: CaptureRenderOptions,
+        isNormalMode: Bool
+    ) async throws -> CapturedPhotoPayload {
+        let styledPhotoPayload = try await fullResGate.run { [self] in
             let signpostID = self.signposter.makeSignpostID()
             let intervalState = self.signposter.beginInterval("FullResPhotoSimulation", id: signpostID)
             defer { self.signposter.endInterval("FullResPhotoSimulation", intervalState) }
@@ -314,23 +349,30 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                     throw GrainyError.photoCaptureFailed(reason: "Unable to decode original capture for simulation.")
                 }
 
-                let resolvedParams = ResolvedSimulationParameters.resolve(
-                    profile: profile,
-                    filmStock: filmStock,
-                    recipe: recipe,
-                    flashFired: original.exif.flashFired
-                )
+                let resolvedParams: ResolvedSimulationParameters = if isNormalMode {
+                    .neutral
+                } else {
+                    ResolvedSimulationParameters.resolve(
+                        profile: profile,
+                        filmStock: filmStock,
+                        recipe: recipe,
+                        flashFired: original.exif.flashFired,
+                        lensAttachment: options.lensAttachment,
+                        customLUTURL: options.customLUTURL,
+                        customLUTStrength: options.customLUTStrength
+                    )
+                }
 
                 let sourceReport = ImagePipelineDiagnostics.analyze(
                     ciImage: decodedImage,
                     using: self.ciContext,
-                    stageName: "CreativeSource",
+                    stageName: isNormalMode ? "NormalSource" : "CreativeSource",
                     sourceInspection: inspection,
                     exif: original.exif,
                     whiteBalanceKelvin: resolvedParams.whiteBalanceKelvin,
                     appliedExposureEV: 0.0,
                     appliedToneMapping: "none",
-                    isNormalModeBypass: false
+                    isNormalModeBypass: isNormalMode
                 )
 
                 let effectiveHeadroom: Float = sourceReport.maxLinearChannel > 1.02
@@ -340,36 +382,50 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                 // Deterministic seed derived from capture timestamp so re-renders are reproducible.
                 let deterministicSeed = Float(abs(original.capturedAt.timeIntervalSince1970.truncatingRemainder(dividingBy: 997.0))) + 3.0
 
-                let simulated = self.renderImage(
-                    decodedImage,
-                    parameters: resolvedParams,
-                    hdrHeadroom: effectiveHeadroom,
-                    mode: .fullResolution,
-                    seed: deterministicSeed
-                )
+                let simulated: CIImage = if isNormalMode {
+                    self.renderNeutralImage(decodedImage, hdrHeadroom: effectiveHeadroom)
+                } else {
+                    self.renderImage(
+                        decodedImage,
+                        parameters: resolvedParams,
+                        hdrHeadroom: effectiveHeadroom,
+                        mode: .fullResolution,
+                        seed: deterministicSeed
+                    )
+                }
 
-                let effectiveDateStamp = dateStampOverride ?? profile.framing.defaultDateStamp
+                let effectiveDateStamp = dateStampOverride ?? (isNormalMode ? .none : profile.framing.defaultDateStamp)
                 var framed = FramingAndDateStampStage.crop(simulated, to: aspectRatio)
                 framed = FramingAndDateStampStage.applyDateStamp(
                     to: framed,
                     style: effectiveDateStamp,
-                    date: original.capturedAt
+                    date: original.capturedAt,
+                    format: options.dateStampFormat,
+                    position: options.dateStampPosition
                 )
+                if !isNormalMode, options.instantFrame != .none {
+                    let caption = "\(profile.displayName) · \(options.dateStampFormat.format(original.capturedAt))"
+                    framed = FramingAndDateStampStage.applyInstantFrame(
+                        to: framed,
+                        style: options.instantFrame,
+                        caption: caption
+                    )
+                }
 
-                let toneMapLabel = resolvedParams.isCreativeNeutral
+                let toneMapLabel = (isNormalMode || resolvedParams.isCreativeNeutral)
                     ? "neutral_bypass"
                     : "film_shoulder(rolloff=\(String(format: "%.2f", resolvedParams.highlightRolloff)))"
 
                 let outputReport = ImagePipelineDiagnostics.analyze(
                     ciImage: framed,
                     using: self.ciContext,
-                    stageName: "CreativeOutput(\(profile.displayName))",
+                    stageName: isNormalMode ? "NormalOutput" : "CreativeOutput(\(profile.displayName))",
                     sourceInspection: inspection,
                     exif: original.exif,
                     whiteBalanceKelvin: resolvedParams.whiteBalanceKelvin,
                     appliedExposureEV: resolvedParams.exposureEV,
                     appliedToneMapping: toneMapLabel,
-                    isNormalModeBypass: resolvedParams.isCreativeNeutral
+                    isNormalModeBypass: isNormalMode || resolvedParams.isCreativeNeutral
                 )
                 ImagePipelineDiagnostics.log(sourceReport)
                 ImagePipelineDiagnostics.log(outputReport)
@@ -382,13 +438,13 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                     using: self.ciContext,
                     originalData: original.data,
                     preferredExtension: original.fileExtension,
-                    profile: profile,
-                    recipe: recipe,
-                    isNormalMode: false
+                    profile: isNormalMode ? nil : profile,
+                    recipe: isNormalMode ? nil : recipe,
+                    isNormalMode: isNormalMode
                 )
 
                 AppLogger.imaging.info(
-                    "Simulated final photo with \(profile.displayName, privacy: .public) (\(encoded.pixelWidth)x\(encoded.pixelHeight), flash=\(original.exif.flashFired), avgLuma=\(outputReport.averageLuminance, format: .fixed(precision: 3)), hiClip=\(outputReport.highlightClippedPercent, format: .fixed(precision: 2))%)"
+                    "Simulated final photo with \((isNormalMode ? "NORMAL" : profile.displayName), privacy: .public) (\(encoded.pixelWidth)x\(encoded.pixelHeight), lens=\(options.lensAttachment.shortCode, privacy: .public), frame=\(options.instantFrame.shortCode, privacy: .public), hiClip=\(outputReport.highlightClippedPercent, format: .fixed(precision: 2))%)"
                 )
 
                 return CapturedPhotoPayload(
@@ -397,9 +453,109 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                     pixelWidth: encoded.pixelWidth,
                     pixelHeight: encoded.pixelHeight,
                     exif: original.exif,
-                    capturedAt: original.capturedAt
+                    capturedAt: original.capturedAt,
+                    livePhotoMovieURL: original.livePhotoMovieURL
                 )
             }
+        }
+
+        // If a Live Photo companion movie was captured, grade it asynchronously through the same Metal pipeline.
+        if let inputMovieURL = original.livePhotoMovieURL, !isNormalMode {
+            let gradedMovieURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("grainy_live_\(UUID().uuidString).mov")
+            if let exportedURL = try? await renderLivePhotoVideo(
+                inputURL: inputMovieURL,
+                outputURL: gradedMovieURL,
+                profile: profile,
+                filmStock: filmStock,
+                recipe: recipe,
+                lensAttachment: options.lensAttachment,
+                customLUTURL: options.customLUTURL,
+                customLUTStrength: options.customLUTStrength,
+                isNormalMode: false
+            ) {
+                return CapturedPhotoPayload(
+                    data: styledPhotoPayload.data,
+                    fileExtension: styledPhotoPayload.fileExtension,
+                    pixelWidth: styledPhotoPayload.pixelWidth,
+                    pixelHeight: styledPhotoPayload.pixelHeight,
+                    exif: styledPhotoPayload.exif,
+                    capturedAt: styledPhotoPayload.capturedAt,
+                    livePhotoMovieURL: exportedURL
+                )
+            }
+        }
+
+        return styledPhotoPayload
+    }
+
+    /// Grades a Live Photo companion `.mov` video through the unified Metal GPU pipeline so motion frames
+    /// match the still photograph's color science and optical lens attachment.
+    public func renderLivePhotoVideo(
+        inputURL: URL,
+        outputURL: URL,
+        profile: CameraProfile,
+        filmStock: FilmStock? = nil,
+        recipe: CameraRecipe? = nil,
+        lensAttachment: OpticalLensAttachment = .standard,
+        customLUTURL: URL? = nil,
+        customLUTStrength: Float = 0.0,
+        isNormalMode: Bool = false
+    ) async throws -> URL {
+        let asset = AVURLAsset(url: inputURL)
+        let params: ResolvedSimulationParameters = if isNormalMode {
+            .neutral
+        } else {
+            ResolvedSimulationParameters.resolve(
+                profile: profile,
+                filmStock: filmStock,
+                recipe: recipe,
+                flashFired: false,
+                lensAttachment: lensAttachment,
+                customLUTURL: customLUTURL,
+                customLUTStrength: customLUTStrength
+            )
+        }
+
+        let engineRef = self
+        let composition = try await AVMutableVideoComposition.videoComposition(with: asset) { request in
+            let source = request.sourceImage.clampedToExtent()
+            let rendered: CIImage = if isNormalMode || params.isCreativeNeutral {
+                engineRef.renderNeutralImage(source)
+            } else {
+                engineRef.renderImage(
+                    source,
+                    parameters: params,
+                    mode: .livePreview,
+                    seed: Float(request.compositionTime.seconds * 30.0) + 7.0
+                )
+            }
+            request.finish(with: rendered.cropped(to: request.sourceImage.extent), context: engineRef.ciContext)
+        }
+
+        if FileManager.default.fileExists(atPath: outputURL.path) {
+            try? FileManager.default.removeItem(at: outputURL)
+        }
+
+        guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+            throw GrainyError.photoCaptureFailed(reason: "Unable to create Live Photo video export session.")
+        }
+        exportSession.videoComposition = composition
+        exportSession.shouldOptimizeForNetworkUse = false
+
+        if #available(iOS 18.0, *) {
+            try await exportSession.export(to: outputURL, as: .mov)
+            return outputURL
+        } else {
+            exportSession.outputURL = outputURL
+            exportSession.outputFileType = .mov
+            await exportSession.export()
+            if exportSession.status == .completed {
+                return outputURL
+            }
+            throw GrainyError.photoCaptureFailed(
+                reason: exportSession.error?.localizedDescription ?? "Live Photo video grading failed."
+            )
         }
     }
 
@@ -433,6 +589,17 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             arguments: ["params": params]
         )
 
+        // Creative Stage 1B: Optional User-Imported 3D .cube LUT Grading
+        if let lutURL = params.customLUTURL, params.customLUTStrength > 0.005 {
+            if let lutGraded = try? LUT3DProcessorKernel.apply(
+                withExtent: extent,
+                inputs: [current],
+                arguments: ["args": LUT3DArgs(lutURL: lutURL, strength: params.customLUTStrength)]
+            ) {
+                current = lutGraded
+            }
+        }
+
         // Creative Stage 2: Highlight-Preserving Linear Specular Halation & Optical Diffusion Bloom
         current = try HalationAndBloomStage.apply(
             to: current,
@@ -440,13 +607,15 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             mode: mode
         )
 
-        // Creative Stage 3: Lateral Chromatic Aberration, Peripheral Lens Softness, Direct Flash Falloff, Light Leaks & Vignette
+        // Creative Stage 3: Fisheye / Barrel Distortion, Lateral CA, Peripheral Softness, Flash Falloff, Light Leaks & Vignette
         let caShiftPx = params.chromaticAberrationRatio * shortEdge
         let needsOptics = caShiftPx > 0.05
             || params.edgeSoftness > 0.01
             || params.vignetteIntensity > 0.005
             || params.flashFalloffStrength > 0.01
             || params.lightLeakIntensity > 0.005
+            || params.fisheyeMode > 0
+            || abs(params.barrelDistortion) > 0.005
 
         if needsOptics {
             let opticsArgs = LensOpticsArgs(
@@ -459,7 +628,9 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                 flashSpecularBoost: params.flashSpecularBoost,
                 lightLeakIntensity: params.lightLeakIntensity,
                 lightLeakTint: params.lightLeakTint,
-                lightLeakSeed: seed
+                lightLeakSeed: seed,
+                fisheyeMode: params.fisheyeMode,
+                barrelDistortion: params.barrelDistortion
             )
             current = try LensOpticsProcessorKernel.apply(
                 withExtent: extent,
@@ -477,19 +648,27 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             mode: mode
         )
 
-        // Creative Stage 5: Procedural Silver-Halide Film Grain or Early-2000s CCD Sensor Noise (post-optics)
+        // Creative Stage 5: Procedural Silver-Halide Film Grain, CCD Noise & Emulsion Artifacts (post-optics)
         let activeGrainAmp = max(params.filmGrainIntensity, params.digitalNoiseIntensity)
-        if params.grainModel != .none, activeGrainAmp > 0.005 {
+        let hasArtifacts = params.dustAmount > 0.002
+            || params.scratchAmount > 0.002
+            || params.paperTextureAmount > 0.002
+            || params.chemicalIrregularity > 0.002
+        if (params.grainModel != .none && activeGrainAmp > 0.005) || hasArtifacts {
             let grainCellPx = max(0.8, params.filmGrainSizeNormalized * shortEdge)
             let grainArgs = GrainNoiseArgs(
                 fullExtent: extent,
-                grainModel: params.grainModel,
+                grainModel: activeGrainAmp > 0.005 ? params.grainModel : .none,
                 grainIntensity: params.filmGrainIntensity,
                 grainCellPixels: grainCellPx,
                 grainRoughness: params.filmGrainRoughness,
                 digitalNoiseIntensity: params.digitalNoiseIntensity,
                 digitalChromaRatio: params.digitalChromaNoiseRatio,
-                seed: seed
+                seed: seed,
+                dustAmount: params.dustAmount,
+                scratchAmount: params.scratchAmount,
+                paperTextureAmount: params.paperTextureAmount,
+                chemicalIrregularity: params.chemicalIrregularity
             )
             current = try GrainNoiseProcessorKernel.apply(
                 withExtent: extent,

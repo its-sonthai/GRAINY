@@ -4,6 +4,7 @@ import GrainyCore
 import GrainyStorage
 import GrainyUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Minimalist darkroom Profile & Settings:
 /// - Clean restrained typography and hairline dividers (zero cluttered settings cards)
@@ -16,9 +17,15 @@ struct ProfileScreen: View {
     let onSelectRecipeForShooting: (CameraRecipe) -> Void
     let makeLabViewModel: (CameraRecipe?) -> CameraLabViewModel
     var onOpenPaywall: (PaywallContext) -> Void = { _ in }
+    var onMirrorFrontCameraChanged: (Bool) -> Void = { _ in }
+    var onImportCubeLUT: (URL) -> Void = { _ in }
+    var onSelectActiveLUT: (ImportedCubeLUT?) -> Void = { _ in }
+    var onLUTStrengthChanged: (Float) -> Void = { _ in }
+    var onDeleteImportedLUT: (ImportedCubeLUT) -> Void = { _ in }
 
     @State private var activeLabRecipe: CameraRecipe? = nil
     @State private var isLabPresented: Bool = false
+    @State private var isLUTImporterPresented: Bool = false
 
     private var lang: AppLanguage {
         viewModel.settingsStore.settings.language
@@ -32,6 +39,7 @@ struct ProfileScreen: View {
                     membershipStrip
                     cameraBagRow
                     savedRecipesSection
+                    customLUTSection
                     accountSection
                     preferencesSection
                 }
@@ -81,6 +89,15 @@ struct ProfileScreen: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Removes your Supabase profile and cloud recipe backup. Photographs stored locally on this iPhone remain untouched.")
+            }
+            .fileImporter(
+                isPresented: $isLUTImporterPresented,
+                allowedContentTypes: [.data, .plainText],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let first = urls.first {
+                    onImportCubeLUT(first)
+                }
             }
         }
     }
@@ -254,6 +271,107 @@ struct ProfileScreen: View {
         }
     }
 
+    // MARK: - 3D .cube LUT Library
+
+    private var customLUTSection: some View {
+        @Bindable var store = viewModel.settingsStore
+        let luts = store.settings.importedLUTs
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L10n.t("3D .CUBE LUT LIBRARY (\(luts.count))", vi: "THƯ VIỆN 3D LUT .CUBE (\(luts.count))", language: lang))
+                    .font(GrainyTypography.sectionKicker)
+                    .tracking(1.2)
+                    .foregroundStyle(GrainyColors.etchedSilver)
+                Spacer()
+                Button {
+                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                    isLUTImporterPresented = true
+                } label: {
+                    Text(L10n.t("+ IMPORT .CUBE", vi: "+ NHẬP .CUBE", language: lang))
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.meterAmber)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if luts.isEmpty {
+                Text(L10n.t(
+                    "Import standard 3D .cube LUT files (17³ / 33³ / 64³) to apply real-time Metal color grading on top of any camera.",
+                    vi: "Nhập tệp 3D LUT .cube tiêu chuẩn (17³ / 33³ / 64³) để áp màu thời gian thực bằng Metal GPU trên mọi máy ảnh.",
+                    language: lang
+                ))
+                .font(GrainyTypography.uiCaption)
+                .foregroundStyle(GrainyColors.mutedSilver)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(luts.enumerated()), id: \.element.id) { idx, lut in
+                        let isActive = store.settings.activeLUTID == lut.id
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(lut.name)
+                                    .font(GrainyTypography.uiTitle)
+                                    .foregroundStyle(GrainyColors.warmWhite)
+                                Text("\(lut.gridSize)³ 3D LUT")
+                                    .font(GrainyTypography.instrumentSmall)
+                                    .foregroundStyle(GrainyColors.etchedSilver)
+                            }
+                            Spacer()
+                            Button(isActive ? L10n.t("Active", vi: "Đang bật", language: lang) : L10n.t("Use", vi: "Dùng", language: lang)) {
+                                GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                                onSelectActiveLUT(isActive ? nil : lut)
+                            }
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(isActive ? GrainyColors.warmBlack : GrainyColors.warmWhite)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(isActive ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+
+                            Button {
+                                onDeleteImportedLUT(lut)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(GrainyColors.mutedSilver)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 10)
+
+                        if idx < luts.count - 1 {
+                            hairline
+                        }
+                    }
+
+                    if store.settings.activeLUTID != nil {
+                        hairline
+                        HStack(spacing: 12) {
+                            Text(L10n.t("LUT Intensity", vi: "Cường độ LUT", language: lang))
+                                .font(GrainyTypography.uiCaption)
+                                .foregroundStyle(GrainyColors.etchedSilver)
+                            Slider(
+                                value: Binding(
+                                    get: { Double(store.settings.activeLUTStrength) },
+                                    set: { onLUTStrengthChanged(Float($0)) }
+                                ),
+                                in: 0.0...1.0
+                            )
+                            .tint(GrainyColors.meterAmber)
+                            Text("\(Int((store.settings.activeLUTStrength * 100).rounded()))%")
+                                .font(GrainyTypography.instrumentSmall)
+                                .monospacedDigit()
+                                .foregroundStyle(GrainyColors.warmWhite)
+                                .frame(width: 38, alignment: .trailing)
+                        }
+                        .padding(.top, 10)
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - Cloud Recipe Sync / Apple Sign-In
 
     private var accountSection: some View {
@@ -388,6 +506,90 @@ struct ProfileScreen: View {
                 preferenceToggle(
                     title: L10n.t("Composition Grid (3×3)", vi: "Lưới bố cục (3×3)", language: lang),
                     isOn: $store.settings.showCompositionGrid
+                )
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Mirror Front Camera", vi: "Lật gương camera trước", language: lang),
+                    isOn: Binding(
+                        get: { store.settings.mirrorFrontCamera },
+                        set: { onMirrorFrontCameraChanged($0) }
+                    )
+                )
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Live Photo Capture", vi: "Chụp ảnh động (Live Photo)", language: lang),
+                    isOn: $store.settings.livePhotoEnabled
+                )
+
+                hairline
+
+                HStack {
+                    Text(L10n.t("Date Stamp Format", vi: "Định dạng dấu ngày", language: lang))
+                        .font(GrainyTypography.uiBody)
+                        .foregroundStyle(GrainyColors.warmWhite)
+                    Spacer()
+                    Picker("Date Format", selection: $store.settings.dateStampFormat) {
+                        ForEach(DateStampFormat.allCases) { format in
+                            Text(format.displayLabel).tag(format)
+                        }
+                    }
+                    .tint(GrainyColors.meterAmber)
+                }
+                .padding(.vertical, 10)
+
+                hairline
+
+                HStack {
+                    Text(L10n.t("Date Stamp Corner", vi: "Vị trí dấu ngày", language: lang))
+                        .font(GrainyTypography.uiBody)
+                        .foregroundStyle(GrainyColors.warmWhite)
+                    Spacer()
+                    Picker("Date Position", selection: $store.settings.dateStampPosition) {
+                        ForEach(DateStampPosition.allCases) { pos in
+                            Text(pos.displayLabel).tag(pos)
+                        }
+                    }
+                    .tint(GrainyColors.meterAmber)
+                }
+                .padding(.vertical, 10)
+
+                hairline
+
+                Text(L10n.t("RETAIN SETTINGS PER CAMERA", vi: "GIỮ CÀI ĐẶT THEO TỪNG MÁY", language: lang))
+                    .font(GrainyTypography.sectionKicker)
+                    .tracking(1.1)
+                    .foregroundStyle(GrainyColors.meterAmber)
+                    .padding(.top, 14)
+                    .padding(.bottom, 4)
+
+                preferenceToggle(
+                    title: L10n.t("Retain Exposure (EV)", vi: "Giữ bù sáng EV", language: lang),
+                    isOn: $store.settings.retainExposure
+                )
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Retain Lens Attachment", vi: "Giữ ống kính gắn ngoài", language: lang),
+                    isOn: $store.settings.retainLensAttachment
+                )
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Retain Instant Frame", vi: "Giữ khung Polaroid", language: lang),
+                    isOn: $store.settings.retainInstantFrame
+                )
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Retain Hardware White Balance", vi: "Giữ khóa cân bằng trắng", language: lang),
+                    isOn: $store.settings.retainWhiteBalance
                 )
 
                 hairline

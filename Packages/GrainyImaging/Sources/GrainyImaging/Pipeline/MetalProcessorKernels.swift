@@ -82,6 +82,21 @@ struct GlowCompositeUniforms {
     var outputMaxY: Float
 }
 
+struct LUT3DUniforms {
+    var inputOriginX: Float
+    var inputMaxY: Float
+    var outputOriginX: Float
+    var outputMaxY: Float
+    var lutSize: Float
+    var strength: Float
+    var domainMinR: Float
+    var domainMinG: Float
+    var domainMinB: Float
+    var domainMaxR: Float
+    var domainMaxG: Float
+    var domainMaxB: Float
+}
+
 struct LensOpticsUniforms {
     var fullOriginX: Float
     var fullOriginY: Float
@@ -102,6 +117,8 @@ struct LensOpticsUniforms {
     var lightLeakG: Float
     var lightLeakB: Float
     var lightLeakSeed: Float
+    var fisheyeMode: Int32
+    var barrelDistortion: Float
 }
 
 struct GrainNoiseUniforms {
@@ -120,6 +137,10 @@ struct GrainNoiseUniforms {
     var digitalNoiseIntensity: Float
     var digitalChromaRatio: Float
     var seed: Float
+    var dustAmount: Float
+    var scratchAmount: Float
+    var paperTextureAmount: Float
+    var chemicalIrregularity: Float
 }
 
 // MARK: - Shared Threadgroup Dispatch Helper
@@ -268,6 +289,73 @@ final class ColorToneProcessorKernel: CIImageProcessorKernel {
     }
 }
 
+// MARK: - CIImageProcessorKernel 1B: 3D .cube LUT Grading
+
+struct LUT3DArgs: Sendable {
+    let lutURL: URL
+    let strength: Float
+}
+
+final class LUT3DProcessorKernel: CIImageProcessorKernel {
+    override class func formatForInput(at input: Int32) -> CIFormat { .RGBAh }
+    override class var outputFormat: CIFormat { .RGBAh }
+    override class var outputIsOpaque: Bool { false }
+
+    override class func roi(forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect {
+        outputRect
+    }
+
+    override class func process(
+        with inputs: [any CIImageProcessorInput]?,
+        arguments: [String: Any]?,
+        output: any CIImageProcessorOutput
+    ) throws {
+        guard let input = inputs?.first,
+              let inputTexture = input.metalTexture,
+              let outputTexture = output.metalTexture,
+              let commandBuffer = output.metalCommandBuffer,
+              let args = arguments?["args"] as? LUT3DArgs else {
+            throw GrainyError.photoCaptureFailed(reason: "Metal GPU texture unavailable for LUT3DProcessorKernel.")
+        }
+
+        let lutEntry = try CubeLUTTextureCache.shared.entry(for: args.lutURL, device: commandBuffer.device)
+        let pipeline = try MetalShaderLibrary.shared.pipeline(for: .lut3D, device: commandBuffer.device)
+
+        var uniforms = LUT3DUniforms(
+            inputOriginX: Float(input.region.origin.x),
+            inputMaxY: Float(input.region.maxY),
+            outputOriginX: Float(output.region.origin.x),
+            outputMaxY: Float(output.region.maxY),
+            lutSize: Float(lutEntry.gridSize),
+            strength: args.strength,
+            domainMinR: lutEntry.domainMin.x,
+            domainMinG: lutEntry.domainMin.y,
+            domainMinB: lutEntry.domainMin.z,
+            domainMaxR: lutEntry.domainMax.x,
+            domainMaxG: lutEntry.domainMax.y,
+            domainMaxB: lutEntry.domainMax.z
+        )
+
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTexture(inputTexture, index: 0)
+        encoder.setTexture(lutEntry.texture, index: 1)
+        encoder.setTexture(outputTexture, index: 2)
+        encoder.setBytes(&uniforms, length: MemoryLayout<LUT3DUniforms>.stride, index: 0)
+
+        let w = max(1, pipeline.threadExecutionWidth)
+        let h = max(1, pipeline.maxTotalThreadsPerThreadgroup / w)
+        let threadsPerThreadgroup = MTLSize(width: w, height: h, depth: 1)
+        let threadgroups = MTLSize(
+            width: (outputTexture.width + w - 1) / w,
+            height: (outputTexture.height + h - 1) / h,
+            depth: 1
+        )
+        encoder.dispatchThreadgroups(threadgroups, threadsPerThreadgroup: threadsPerThreadgroup)
+        encoder.endEncoding()
+    }
+}
+
 // MARK: - CIImageProcessorKernel 2: Linear Specular Highlight Extraction (Bloom / Halation)
 
 struct HighlightExtractArgs: Sendable {
@@ -380,7 +468,7 @@ final class GlowCompositeProcessorKernel: CIImageProcessorKernel {
     }
 }
 
-// MARK: - CIImageProcessorKernel 3: Lens Optics, Chromatic Aberration, Flash Falloff & Vignette
+// MARK: - CIImageProcessorKernel 3: Lens Optics, Fisheye, Barrel Distortion, CA, Flash Falloff & Vignette
 
 struct LensOpticsArgs: Sendable {
     let fullExtent: CGRect
@@ -393,6 +481,8 @@ struct LensOpticsArgs: Sendable {
     let lightLeakIntensity: Float
     let lightLeakTint: RGBVector
     let lightLeakSeed: Float
+    let fisheyeMode: Int32
+    let barrelDistortion: Float
 }
 
 final class LensOpticsProcessorKernel: CIImageProcessorKernel {
@@ -402,6 +492,10 @@ final class LensOpticsProcessorKernel: CIImageProcessorKernel {
 
     override class func roi(forInput input: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect {
         guard let args = arguments?["args"] as? LensOpticsArgs else { return outputRect }
+        // Fisheye & Brown-Conrady distortion warp UVs globally across the frame, so request fullExtent.
+        if args.fisheyeMode > 0 || abs(args.barrelDistortion) > 0.005 {
+            return args.fullExtent
+        }
         let caMargin = CGFloat(ceil(args.caMaxShiftPixels * 1.5))
         let blurMargin: CGFloat = args.edgeSoftness > 0.01 ? 6.0 : 0.0
         let totalMargin = max(caMargin, blurMargin)
@@ -441,7 +535,9 @@ final class LensOpticsProcessorKernel: CIImageProcessorKernel {
             lightLeakR: args.lightLeakTint.r,
             lightLeakG: args.lightLeakTint.g,
             lightLeakB: args.lightLeakTint.b,
-            lightLeakSeed: args.lightLeakSeed
+            lightLeakSeed: args.lightLeakSeed,
+            fisheyeMode: args.fisheyeMode,
+            barrelDistortion: args.barrelDistortion
         )
 
         dispatchComputeKernel(
@@ -455,7 +551,7 @@ final class LensOpticsProcessorKernel: CIImageProcessorKernel {
     }
 }
 
-// MARK: - CIImageProcessorKernel 4: Silver-Halide Film Grain & CCD Digital Noise
+// MARK: - CIImageProcessorKernel 4: Silver-Halide Film Grain, CCD Noise & Organic Film Artifacts
 
 struct GrainNoiseArgs: Sendable {
     let fullExtent: CGRect
@@ -466,6 +562,10 @@ struct GrainNoiseArgs: Sendable {
     let digitalNoiseIntensity: Float
     let digitalChromaRatio: Float
     let seed: Float
+    let dustAmount: Float
+    let scratchAmount: Float
+    let paperTextureAmount: Float
+    let chemicalIrregularity: Float
 }
 
 final class GrainNoiseProcessorKernel: CIImageProcessorKernel {
@@ -513,7 +613,11 @@ final class GrainNoiseProcessorKernel: CIImageProcessorKernel {
             grainRoughness: args.grainRoughness,
             digitalNoiseIntensity: args.digitalNoiseIntensity,
             digitalChromaRatio: args.digitalChromaRatio,
-            seed: args.seed
+            seed: args.seed,
+            dustAmount: args.dustAmount,
+            scratchAmount: args.scratchAmount,
+            paperTextureAmount: args.paperTextureAmount,
+            chemicalIrregularity: args.chemicalIrregularity
         )
 
         dispatchComputeKernel(

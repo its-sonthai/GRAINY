@@ -69,6 +69,17 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
     // Framing / stamp
     public let dateStampStyle: DateStampStyle
 
+    // Auxiliary optical lens, film artifacts & optional 3D .cube LUT
+    public let lensAttachment: OpticalLensAttachment
+    public let fisheyeMode: Int32
+    public let barrelDistortion: Float
+    public let dustAmount: Float
+    public let scratchAmount: Float
+    public let paperTextureAmount: Float
+    public let chemicalIrregularity: Float
+    public let customLUTURL: URL?
+    public let customLUTStrength: Float
+
     public init(
         whiteBalanceKelvin: Float,
         tint: Float,
@@ -117,7 +128,16 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
         lightLeakTint: RGBVector,
         flashFalloffStrength: Float,
         flashSpecularBoost: Float,
-        dateStampStyle: DateStampStyle
+        dateStampStyle: DateStampStyle,
+        lensAttachment: OpticalLensAttachment = .standard,
+        fisheyeMode: Int32 = 0,
+        barrelDistortion: Float = 0.0,
+        dustAmount: Float = 0.0,
+        scratchAmount: Float = 0.0,
+        paperTextureAmount: Float = 0.0,
+        chemicalIrregularity: Float = 0.0,
+        customLUTURL: URL? = nil,
+        customLUTStrength: Float = 0.0
     ) {
         self.whiteBalanceKelvin = whiteBalanceKelvin
         self.tint = tint
@@ -167,6 +187,15 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
         self.flashFalloffStrength = flashFalloffStrength
         self.flashSpecularBoost = flashSpecularBoost
         self.dateStampStyle = dateStampStyle
+        self.lensAttachment = lensAttachment
+        self.fisheyeMode = fisheyeMode
+        self.barrelDistortion = barrelDistortion
+        self.dustAmount = dustAmount
+        self.scratchAmount = scratchAmount
+        self.paperTextureAmount = paperTextureAmount
+        self.chemicalIrregularity = chemicalIrregularity
+        self.customLUTURL = customLUTURL
+        self.customLUTStrength = customLUTStrength
     }
 
     /// Strict mathematically neutral baseline for Normal Mode:
@@ -257,7 +286,14 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
               edgeSoftness < eps,
               lightLeakIntensity < eps,
               flashFalloffStrength < eps,
-              flashSpecularBoost < eps else {
+              flashSpecularBoost < eps,
+              fisheyeMode == 0,
+              abs(barrelDistortion) < eps,
+              dustAmount < eps,
+              scratchAmount < eps,
+              paperTextureAmount < eps,
+              chemicalIrregularity < eps,
+              (customLUTURL == nil || customLUTStrength < eps) else {
             return false
         }
 
@@ -280,7 +316,10 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
         profile: CameraProfile,
         filmStock: FilmStock? = nil,
         recipe: CameraRecipe? = nil,
-        flashFired: Bool = false
+        flashFired: Bool = false,
+        lensAttachment: OpticalLensAttachment = .standard,
+        customLUTURL: URL? = nil,
+        customLUTStrength: Float = 0.0
     ) -> ResolvedSimulationParameters {
         // Layer 1 + Layer 2: Base camera profile composited with optional loaded Film Stock emulsion.
         // Camera body retains its lens optics (vignette, CA, edge softness, bloom, flash),
@@ -466,6 +505,39 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
             effectiveGrainModel
         }
 
+        // Layer 4: Auxiliary Optical Lens Attachments (Fisheye, Wide Fisheye, ND Filter, Vintage Glass, Prism)
+        let finalExposureEV = effectiveExposure + lensAttachment.exposureDeltaEV
+        let finalHighlightRolloff = min(0.98, effectiveHighlightRolloff + lensAttachment.highlightRolloffBoost)
+        let finalBloom = min(0.95, effectiveBloom + lensAttachment.extraBloom)
+        let finalVignette = min(0.92, effectiveVignette + lensAttachment.extraVignette)
+        let finalCA = min(0.005, profile.optics.chromaticAberrationRatio + lensAttachment.extraChromaticAberration)
+        let finalEdgeSoftness = min(0.75, effectiveEdgeSoftness + lensAttachment.extraEdgeSoftness)
+
+        // Layer 5: Organic Analog Film Artifacts (emulsion dust, transport scratches, paper weave & chemistry)
+        var dustAmount: Float = 0.0
+        var scratchAmount: Float = 0.0
+        var paperTextureAmount: Float = 0.0
+        var chemicalIrregularity: Float = 0.0
+
+        if profile.experience.shootingMode == .instant {
+            paperTextureAmount = 0.24
+            chemicalIrregularity = 0.28
+            dustAmount = 0.14
+        } else if profile.category == .disposable {
+            dustAmount = 0.20
+            scratchAmount = 0.10
+            chemicalIrregularity = 0.12
+        } else if profile.category == .videoCinema || profile.experience.bodyStyle == .nightFilm {
+            dustAmount = 0.16
+            scratchAmount = 0.14
+        }
+
+        if let stock = filmStock, stock.category == .experimental {
+            dustAmount = max(dustAmount, 0.30)
+            scratchAmount = max(scratchAmount, 0.22)
+            chemicalIrregularity = max(chemicalIrregularity, 0.30)
+        }
+
         return ResolvedSimulationParameters(
             whiteBalanceKelvin: effectiveKelvin,
             tint: effectiveTint,
@@ -478,9 +550,9 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
             shadowTint: effectiveShadowTint,
             highlightTint: effectiveHighlightTint,
             skinToneProtection: baseColorScience.skinToneProtection,
-            exposureEV: effectiveExposure,
+            exposureEV: finalExposureEV,
             contrast: effectiveContrast,
-            highlightRolloff: effectiveHighlightRolloff,
+            highlightRolloff: finalHighlightRolloff,
             highlightCompressionKnee: effectiveHighlightKnee,
             shadowLift: effectiveShadowLift,
             fadeBlackPoint: effectiveFade,
@@ -503,18 +575,27 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
             halationIntensity: effectiveHalation,
             halationThreshold: profile.optics.halationThreshold,
             halationRadiusRatio: profile.optics.halationRadiusRatio,
-            bloomIntensity: effectiveBloom,
+            bloomIntensity: finalBloom,
             bloomThreshold: profile.optics.bloomThreshold,
             bloomRadiusRatio: profile.optics.bloomRadiusRatio,
-            vignetteIntensity: effectiveVignette,
+            vignetteIntensity: finalVignette,
             vignetteFalloff: profile.optics.vignetteFalloff,
-            chromaticAberrationRatio: profile.optics.chromaticAberrationRatio,
-            edgeSoftness: effectiveEdgeSoftness,
+            chromaticAberrationRatio: finalCA,
+            edgeSoftness: finalEdgeSoftness,
             lightLeakIntensity: effectiveLightLeak,
             lightLeakTint: effectiveLightLeakTint,
             flashFalloffStrength: flashFired ? profile.flash.flashFalloffStrength : 0.0,
             flashSpecularBoost: flashFired ? profile.flash.flashSpecularBoost : 0.0,
-            dateStampStyle: profile.framing.defaultDateStamp
+            dateStampStyle: profile.framing.defaultDateStamp,
+            lensAttachment: lensAttachment,
+            fisheyeMode: lensAttachment.fisheyeModeCode,
+            barrelDistortion: lensAttachment.barrelDistortion,
+            dustAmount: dustAmount,
+            scratchAmount: scratchAmount,
+            paperTextureAmount: paperTextureAmount,
+            chemicalIrregularity: chemicalIrregularity,
+            customLUTURL: customLUTURL,
+            customLUTStrength: customLUTURL == nil ? 0.0 : min(max(customLUTStrength, 0.0), 1.0)
         )
     }
 

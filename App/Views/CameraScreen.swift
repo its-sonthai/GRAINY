@@ -3,6 +3,7 @@ import GrainyCamera
 import GrainyCore
 import GrainyStorage
 import GrainyUI
+import PhotosUI
 import SwiftUI
 
 #if canImport(UIKit)
@@ -31,6 +32,7 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var inspectedRoll: FilmRoll? = nil
+    @State private var importedPhotoItem: PhotosPickerItem? = nil
 
     private var lang: AppLanguage {
         settingsStore.settings.language
@@ -103,6 +105,15 @@ struct CameraScreen: View {
                 GrainyHaptics.filmAdvance(enabled: settingsStore.settings.shutterHapticsEnabled)
             }
         }
+        .onChange(of: importedPhotoItem) { _, newItem in
+            guard let newItem else { return }
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self) {
+                    await viewModel.importPhotoFromLibrary(data: data)
+                }
+                importedPhotoItem = nil
+            }
+        }
         .sheet(isPresented: $viewModel.isCameraSwitcherPresented) {
             QuickCameraSwitcherSheet(
                 viewModel: viewModel,
@@ -114,7 +125,11 @@ struct CameraScreen: View {
                 },
                 onOpenManageCollection: {
                     viewModel.isCameraSwitcherPresented = false
-                    onOpenCollectionCameras()
+                    viewModel.isCameraShelfManagerPresented = true
+                },
+                onOpenWatermarkConfig: {
+                    viewModel.isCameraSwitcherPresented = false
+                    viewModel.isWatermarkConfigPresented = true
                 },
                 onOpenCameraSpecs: {
                     viewModel.isCameraSwitcherPresented = false
@@ -129,9 +144,27 @@ struct CameraScreen: View {
                     onOpenPaywall(context)
                 }
             )
-            .presentationDetents([.fraction(0.68), .large])
+            .presentationDetents([.fraction(0.72), .large])
             .presentationDragIndicator(.hidden)
             .presentationBackground(GrainyColors.warmBlack)
+        }
+        .sheet(isPresented: $viewModel.isCameraShelfManagerPresented) {
+            CameraShelfManagerSheet(
+                viewModel: viewModel,
+                hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                language: lang
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $viewModel.isWatermarkConfigPresented) {
+            DateStampAndFrameSheet(
+                viewModel: viewModel,
+                hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                language: lang
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $viewModel.isFilmSelectorPresented) {
             FilmSelectorSheet(
@@ -348,6 +381,21 @@ struct CameraScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel(viewModel.isNormalModeEnabled ? "Normal neutral mode active" : "Switch to Normal neutral mode")
 
+            // Live Photo indicator toggle when supported (or already enabled)
+            if viewModel.capabilities.isLivePhotoSupported || settingsStore.settings.livePhotoEnabled {
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.toggleLivePhoto()
+                } label: {
+                    Image(systemName: settingsStore.settings.livePhotoEnabled ? "livephoto" : "livephoto.slash")
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(settingsStore.settings.livePhotoEnabled ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(settingsStore.settings.livePhotoEnabled ? "Live Photo on" : "Live Photo off")
+            }
+
             // Aspect ratio subtle tap
             Button {
                 GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
@@ -476,6 +524,20 @@ struct CameraScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Switch focal length, current \(viewModel.formattedZoomLabel)")
+
+                // Hardware ISP White Balance quick lock pill (AWB / 5500K / 6500K / 4000K / 2800K)
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.cycleHardwareWhiteBalance()
+                } label: {
+                    DazzViewfinderPill(isActive: viewModel.hardwareWBMode != .auto) {
+                        Text(viewModel.hardwareWBMode.shortCode)
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .monospacedDigit()
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hardware white balance \(viewModel.hardwareWBMode.displayName)")
 
                 // Exposure Compensation pill (☀️ 0)
                 Button {
@@ -654,29 +716,39 @@ struct CameraScreen: View {
 
     private var hardwareIconActionBar: some View {
         HStack {
-            // 1. Contextual Primary Tool: Recipe Studio (Digital) OR Film Stock Picker (Analog/Special)
+            // 1. Direct Photo Import from Apple Photos (applies active camera/lens/frame/recipe immediately)
+            PhotosPicker(selection: $importedPhotoItem, matching: .images, photoLibrary: .shared()) {
+                ZStack {
+                    if viewModel.isImportingPhoto {
+                        ProgressView()
+                            .tint(GrainyColors.meterAmber)
+                            .scaleEffect(0.8)
+                    } else {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 20, weight: .light))
+                            .foregroundStyle(GrainyColors.warmWhite.opacity(0.92))
+                    }
+                }
+                .frame(width: 38, height: 34)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Import photo from library")
+
+            Spacer()
+
+            // 2. Contextual Primary Tool: Recipe Studio (Digital), Film Stock (Analog), or Roll Manager
             minimalIconAction(
-                symbol: viewModel.isDigitalSimulationMode ? "slider.horizontal.3" : "film",
-                isActive: viewModel.activeRecipe != nil || viewModel.activeFilmStock != nil,
-                accessibility: viewModel.isDigitalSimulationMode ? "Recipe Studio" : "Select Film Stock"
+                symbol: viewModel.isDigitalSimulationMode ? "slider.horizontal.3" : (viewModel.activeFilmRoll != nil ? "film.stack.fill" : "film"),
+                badge: viewModel.activeFilmRoll.map { "\($0.remainingExposures)" },
+                isActive: viewModel.activeRecipe != nil || viewModel.activeFilmStock != nil || viewModel.activeFilmRoll != nil,
+                accessibility: viewModel.isDigitalSimulationMode ? "Recipe Studio" : "Film Stock & Roll"
             ) {
                 if viewModel.isDigitalSimulationMode {
                     viewModel.isCameraLabPresented = true
                 } else {
                     viewModel.isFilmSelectorPresented = true
                 }
-            }
-
-            Spacer()
-
-            // 2. Film Roll Counter / Load Roll
-            minimalIconAction(
-                symbol: viewModel.activeFilmRoll != nil ? "film.stack.fill" : "film.stack",
-                badge: viewModel.activeFilmRoll.map { "\($0.remainingExposures)" },
-                isActive: viewModel.activeFilmRoll != nil,
-                accessibility: "Film Roll"
-            ) {
-                viewModel.isFilmRollSheetPresented = true
             }
 
             Spacer()
@@ -763,6 +835,7 @@ struct CameraScreen: View {
             // Center: Iconic physical white double-ring shutter release
             TactileShutterButton(
                 shutterStyle: viewModel.activeCamera.experience.shutterStyle,
+                isInstantCamera: !viewModel.isNormalModeEnabled && viewModel.activeCamera.experience.shootingMode == .instant,
                 isEnabled: !viewModel.isCapturing && !viewModel.isFlashCharging,
                 hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
                 soundEnabled: settingsStore.settings.shutterSoundEnabled
@@ -893,6 +966,9 @@ struct CameraScreen: View {
                 aspectRatio: viewModel.aspectRatio,
                 flashMode: viewModel.flashMode,
                 dateStampStyle: viewModel.dateStampStyle,
+                dateStampFormat: viewModel.dateStampFormat,
+                dateStampPosition: viewModel.dateStampPosition,
+                instantFrameStyle: viewModel.isNormalModeEnabled ? .none : viewModel.activeInstantFrame,
                 currentZoomFactor: viewModel.currentZoomFactor,
                 minZoomFactor: viewModel.capabilities.minZoomFactor,
                 maxZoomFactor: viewModel.capabilities.maxZoomFactor,

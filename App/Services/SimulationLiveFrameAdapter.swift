@@ -33,6 +33,26 @@ public final class SimulationLiveFrameAdapter: LiveFrameFiltering {
     ) -> CIImage {
         engine.simulateLiveFrame(input, profile: profile, filmStock: filmStock, recipe: recipe)
     }
+
+    public func renderLiveFrame(
+        _ input: CIImage,
+        profile: CameraProfile,
+        filmStock: FilmStock?,
+        recipe: CameraRecipe?,
+        lensAttachment: OpticalLensAttachment,
+        customLUTURL: URL?,
+        customLUTStrength: Float
+    ) -> CIImage {
+        engine.simulateLiveFrame(
+            input,
+            profile: profile,
+            filmStock: filmStock,
+            recipe: recipe,
+            lensAttachment: lensAttachment,
+            customLUTURL: customLUTURL,
+            customLUTStrength: customLUTStrength
+        )
+    }
 }
 
 /// Bridges GrainyImaging's GPU CameraPreviewRenderer to GrainyCore's CameraPreviewRendering protocol

@@ -64,6 +64,8 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Grainy.entitlements
     dependencies:
+      - target: GRAINYWidgets
+        embed: true
       - package: GrainyCore
       - package: GrainyUI
       - package: GrainyCameraCatalog
@@ -73,6 +75,30 @@ targets:
       - package: GrainyAuth
       - package: GrainyAnalytics
       - package: GrainyMonetization
+
+  GRAINYWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Widgets
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_NAME: GRAINYWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.grainycamera.app.widgets
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_FILE: Widgets/Info.plist
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
 
   GRAINYTests:
     type: bundle.unit-test
@@ -104,6 +130,7 @@ schemes:
     build:
       targets:
         GRAINY: all
+        GRAINYWidgets: all
         GRAINYTests: [test]
     run:
       config: Debug

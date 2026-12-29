@@ -1,0 +1,315 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+@testable import GRAINY
+import GrainyCamera
+import GrainyCameraCatalog
+import GrainyCore
+import GrainyImaging
+import GrainyStorage
+import GrainyUI
+import ImageIO
+import Metal
+import UniformTypeIdentifiers
+import XCTest
+
+final class Phase13DazzUpgradesTests: XCTestCase {
+
+    private func requireEngine() throws -> CameraSimulationEngine {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal GPU device available in test environment.")
+        }
+        return CameraSimulationEngine(metalDevice: device)
+    }
+
+    private func makeSolidDisplayP3Image(r: CGFloat, g: CGFloat, b: CGFloat, width: Int = 160, height: Int = 160) throws -> CIImage {
+        let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw GrainyError.storageOperationFailed(reason: "Failed to build CGContext")
+        }
+        ctx.setFillColor(CGColor(srgbRed: r, green: g, blue: b, alpha: 1.0))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        guard let cg = ctx.makeImage() else {
+            throw GrainyError.storageOperationFailed(reason: "Failed to build CGImage")
+        }
+        return CIImage(cgImage: cg)
+    }
+
+    private func encodeJPEG(_ ciImage: CIImage, using context: CIContext) throws -> Data {
+        let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+        guard let cg = context.createCGImage(ciImage, from: ciImage.extent.integral, format: .RGBA8, colorSpace: cs) else {
+            throw GrainyError.storageOperationFailed(reason: "Failed to rasterize JPEG")
+        }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw GrainyError.storageOperationFailed(reason: "Failed to create JPEG destination")
+        }
+        CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        return data as Data
+    }
+
+    // MARK: - Group A: Lens Attachments (Circular Fisheye, Wide Fisheye, ND Filter)
+
+    func testCircularFisheyeMasksCornersAndNDFilterReducesExposureOnGPU() throws {
+        let engine = try requireEngine()
+        let uniformMidGray = try makeSolidDisplayP3Image(r: 0.65, g: 0.65, b: 0.65, width: 160, height: 160)
+
+        let stdOut = engine.renderImage(
+            uniformMidGray,
+            profile: BuiltInCameraProfiles.x100Vintage,
+            lensAttachment: .standard,
+            mode: .fullResolution,
+            seed: 5.0
+        )
+        let fisheyeOut = engine.renderImage(
+            uniformMidGray,
+            profile: BuiltInCameraProfiles.x100Vintage,
+            lensAttachment: .fisheyeCircular,
+            mode: .fullResolution,
+            seed: 5.0
+        )
+        let ndOut = engine.renderImage(
+            uniformMidGray,
+            profile: BuiltInCameraProfiles.x100Vintage,
+            lensAttachment: .ndFilter,
+            mode: .fullResolution,
+            seed: 5.0
+        )
+
+        let stdMetrics = CameraPreviewRenderer.analyzeMetrics(of: stdOut, using: engine.ciContext)
+        let fishMetrics = CameraPreviewRenderer.analyzeMetrics(of: fisheyeOut, using: engine.ciContext)
+        let ndMetrics = CameraPreviewRenderer.analyzeMetrics(of: ndOut, using: engine.ciContext)
+
+        XCTAssertLessThan(fishMetrics.cornerLuminance, 0.08, "Circular fisheye corners must fall into optical black mask.")
+        XCTAssertGreaterThan(fishMetrics.centerLuminance, 0.45, "Circular fisheye center must remain clearly exposed.")
+        XCTAssertLessThan(ndMetrics.centerLuminance, stdMetrics.centerLuminance - 0.08, "ND filter (-0.60 EV) must noticeably darken midtones.")
+    }
+
+    // MARK: - Group A: Procedural Film Dust, Scratches & Instant Paper Texture
+
+    func testInstantAndExperimentalProfilesEnableProceduralArtifactsAndRenderCleanly() throws {
+        let engine = try requireEngine()
+        let instantParams = ResolvedSimulationParameters.resolve(profile: BuiltInCameraProfiles.instant600)
+        XCTAssertGreaterThan(instantParams.paperTextureAmount, 0.20)
+        XCTAssertGreaterThan(instantParams.chemicalIrregularity, 0.20)
+        XCTAssertGreaterThan(instantParams.dustAmount, 0.10)
+
+        let expiredParams = ResolvedSimulationParameters.resolve(
+            profile: BuiltInCameraProfiles.classicSLR,
+            filmStock: BuiltInFilmStocks.expiredFilm
+        )
+        XCTAssertGreaterThanOrEqual(expiredParams.dustAmount, 0.28)
+        XCTAssertGreaterThanOrEqual(expiredParams.scratchAmount, 0.20)
+
+        guard let scene = CalibrationSceneGenerator.makeCIImage(preset: .daylightPortrait, width: 200, height: 150) else {
+            XCTFail("Could not create calibration scene")
+            return
+        }
+        let rendered = engine.renderImage(scene, parameters: expiredParams, mode: .fullResolution, seed: 12.0)
+        let metrics = CameraPreviewRenderer.analyzeMetrics(of: rendered, using: engine.ciContext)
+        XCTAssertGreaterThan(metrics.centerLuminance, 0.1)
+    }
+
+    // MARK: - Group A: Polaroid Instant Frames & 6 Date Stamp Formats / 4 Positions
+
+    func testPolaroidFrameAddsAsymmetricChinAndSixDateStampFormatsRenderCleanly() throws {
+        let engine = try requireEngine()
+        let square = try makeSolidDisplayP3Image(r: 0.30, g: 0.45, b: 0.60, width: 300, height: 300)
+
+        let framed = FramingAndDateStampStage.applyInstantFrame(
+            to: square,
+            style: .classicWhite,
+            caption: "INSTANT 600"
+        )
+        XCTAssertGreaterThan(framed.extent.width, 320)
+        XCTAssertGreaterThan(framed.extent.height, framed.extent.width + 20, "Polaroid frame must have an asymmetric bottom chin.")
+
+        let referenceDate = Date(timeIntervalSince1970: 1_767_000_000)
+        for format in DateStampFormat.allCases {
+            let formatted = format.format(referenceDate)
+            XCTAssertFalse(formatted.isEmpty)
+            for pos in DateStampPosition.allCases {
+                let stamped = FramingAndDateStampStage.applyDateStamp(
+                    to: square,
+                    style: .ccdIceBlue,
+                    date: referenceDate,
+                    format: format,
+                    position: pos
+                )
+                XCTAssertEqual(stamped.extent.width, square.extent.width, accuracy: 1.0)
+            }
+        }
+        _ = CameraPreviewRenderer.analyzeMetrics(of: framed, using: engine.ciContext)
+    }
+
+    // MARK: - Group A: DSP-Synthesized Custom Per-Camera Shutter Sounds
+
+    @MainActor
+    func testSynthesizedShutterSoundsProduceFiveDistinctValidWAVPayloads() {
+        var payloads: [ShutterSoundProfile: Data] = [:]
+        for profile in ShutterSoundProfile.allCases {
+            let wav = GrainySoundPlayer.synthesizeWAVData(for: profile)
+            XCTAssertGreaterThan(wav.count, 1000, "\(profile.rawValue) WAV payload too short")
+            XCTAssertEqual(String(data: wav.prefix(4), encoding: .ascii), "RIFF")
+            XCTAssertEqual(String(data: wav.subdata(in: 8..<12), encoding: .ascii), "WAVE")
+            payloads[profile] = wav
+        }
+        // Confirm all 5 shutter mechanisms are acoustically distinct
+        let uniqueSizesOrBytes = Set(payloads.values)
+        XCTAssertEqual(uniqueSizesOrBytes.count, ShutterSoundProfile.allCases.count)
+    }
+
+    // MARK: - Group C: 3D .cube LUT Parser & Metal Compute Kernel
+
+    func testCubeLUTParserAndMetal3DLUTKernelApplyWarmColorGrading() throws {
+        let engine = try requireEngine()
+
+        // Generate a strong warm-red 17^3 .cube LUT
+        let cubeText = CubeLUTLoader.makeCubeString(title: "Warm Test LUT", gridSize: 17) { r, g, b in
+            (min(1.0, r * 1.25 + 0.08), g * 0.96, b * 0.65)
+        }
+        let parsed = try CubeLUTLoader.parse(contents: cubeText)
+        XCTAssertEqual(parsed.title, "Warm Test LUT")
+        XCTAssertEqual(parsed.gridSize, 17)
+        XCTAssertEqual(parsed.textureWidth, 289)
+        XCTAssertEqual(parsed.textureHeight, 17)
+
+        let tempLUT = FileManager.default.temporaryDirectory
+            .appendingPathComponent("grainy_test_\(UUID().uuidString).cube")
+        defer { try? FileManager.default.removeItem(at: tempLUT) }
+        try cubeText.write(to: tempLUT, atomically: true, encoding: .utf8)
+
+        let gray = try makeSolidDisplayP3Image(r: 0.50, g: 0.50, b: 0.50, width: 120, height: 120)
+        let graded = engine.renderImage(
+            gray,
+            profile: BuiltInCameraProfiles.x100Vintage,
+            customLUTURL: tempLUT,
+            customLUTStrength: 1.0,
+            mode: .fullResolution,
+            seed: 2.0
+        )
+        let metrics = CameraPreviewRenderer.analyzeMetrics(of: graded, using: engine.ciContext)
+        XCTAssertGreaterThan(metrics.meanR - metrics.meanB, 0.12, "3D .cube LUT should apply unmistakable warm R>B shift on Metal GPU.")
+    }
+
+    // MARK: - Group B: Shelf Manager, Retain Settings, Hardware WB, Front Mirror & Direct Photo Import
+
+    @MainActor
+    func testShelfManagerRetainSettingsHardwareWBAndDirectPhotoImport() async throws {
+        let engine = try requireEngine()
+        let mockCamera = MockCameraCaptureService()
+        let tempVaultURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GrainyP13Vault-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempVaultURL) }
+
+        let suiteName = "com.grainy.tests.p13.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settingsStore = AppSettingsStore(userDefaults: defaults)
+
+        let vm = CameraViewModel(
+            catalogService: CameraCatalogRepository(),
+            cameraService: mockCamera,
+            simulationService: engine,
+            photoVault: PhotoFileVault(baseDirectory: tempVaultURL),
+            entitlementService: Phase1EntitlementService(),
+            analyticsService: LocalAnalyticsService(isEnabled: false),
+            settingsStore: settingsStore
+        )
+
+        await vm.onCameraAppear()
+
+        // 1. Shelf Manager: favorite, hide, reorder, reset
+        vm.toggleCameraFavorite(ExtendedCameraID.x100Vintage)
+        XCTAssertTrue(vm.isCameraFavorite(ExtendedCameraID.x100Vintage))
+        XCTAssertEqual(vm.favoriteShelfCameras.map(\.id), [ExtendedCameraID.x100Vintage])
+
+        vm.toggleCameraHidden(LaunchCameraID.ccdFlash)
+        XCTAssertTrue(vm.isCameraHidden(LaunchCameraID.ccdFlash))
+        XCTAssertFalse(vm.shelfCameras(in: .special).contains(where: { $0.id == LaunchCameraID.ccdFlash }))
+
+        vm.resetCameraShelfOrder()
+        XCTAssertTrue(vm.favoriteShelfCameras.isEmpty)
+        XCTAssertFalse(vm.isCameraHidden(LaunchCameraID.ccdFlash))
+
+        // 2. Retain Settings per camera + Hardware WB + Front Mirror
+        settingsStore.settings.retainExposure = true
+        settingsStore.settings.retainLensAttachment = true
+        settingsStore.settings.retainInstantFrame = true
+        settingsStore.settings.retainWhiteBalance = true
+
+        vm.selectCamera(BuiltInCameraProfiles.x100Vintage)
+        vm.applyExposureBias(0.8)
+        vm.selectLensAttachment(.fisheyeCircular)
+        vm.selectInstantFrame(.iceBlue)
+        vm.selectHardwareWhiteBalance(.cloudy)
+        vm.setFrontCameraMirrored(false)
+        try? await Task.sleep(for: .milliseconds(40))
+
+        let mirroredState = await mockCamera.lastFrontMirrored
+        let wbState = await mockCamera.lastHardwareWBMode
+        XCTAssertEqual(mirroredState, false)
+        XCTAssertEqual(wbState, .cloudy)
+
+        // Switch away to Golden Summer then back to X100 Vintage -> retained settings must restore
+        vm.selectCamera(BuiltInCameraProfiles.goldenSummer)
+        XCTAssertEqual(vm.activeLensAttachment, .standard)
+        vm.selectCamera(BuiltInCameraProfiles.x100Vintage)
+        XCTAssertEqual(vm.exposureBiasEV, 0.8, accuracy: 0.05)
+        XCTAssertEqual(vm.activeLensAttachment, .fisheyeCircular)
+        XCTAssertEqual(vm.activeInstantFrame, .iceBlue)
+        XCTAssertEqual(vm.hardwareWBMode, .cloudy)
+
+        // 3. Direct Photo Library Import develops & saves into vault
+        let sampleImg = try makeSolidDisplayP3Image(r: 0.55, g: 0.48, b: 0.42, width: 320, height: 240)
+        let sampleData = try encodeJPEG(sampleImg, using: engine.ciContext)
+        await vm.importPhotoFromLibrary(data: sampleData)
+        XCTAssertNotNil(vm.lastCapturedPhoto)
+        XCTAssertNotNil(vm.lastCapturedThumbnailData)
+    }
+
+    // MARK: - Group C: WidgetKit Deep Link Routing
+
+    @MainActor
+    func testDeepLinkRoutingSwitchesCameraNormalModeGalleryAndLab() {
+        let suiteName = "com.grainy.tests.deeplink.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let container = AppContainer(
+            cameraService: MockCameraCaptureService(),
+            simulationService: PassThroughSimulationService(),
+            entitlementService: Phase1EntitlementService(),
+            analyticsService: LocalAnalyticsService(isEnabled: false),
+            settingsStore: AppSettingsStore(userDefaults: defaults)
+        )
+
+        container.router.openGallery()
+        XCTAssertEqual(container.router.selectedTab, .gallery)
+
+        container.handleDeepLink(URL(string: "grainy://camera?id=\(ExtendedCameraID.x100Vintage)")!)
+        XCTAssertEqual(container.router.selectedTab, .camera)
+        XCTAssertEqual(container.cameraViewModel.activeCamera.id, ExtendedCameraID.x100Vintage)
+        XCTAssertFalse(container.cameraViewModel.isNormalModeEnabled)
+
+        container.handleDeepLink(URL(string: "grainy://normal")!)
+        XCTAssertEqual(container.router.selectedTab, .camera)
+        XCTAssertTrue(container.cameraViewModel.isNormalModeEnabled)
+
+        container.handleDeepLink(URL(string: "grainy://gallery")!)
+        XCTAssertEqual(container.router.selectedTab, .gallery)
+
+        container.handleDeepLink(URL(string: "grainy://lab")!)
+        XCTAssertEqual(container.router.selectedTab, .camera)
+        XCTAssertTrue(container.cameraViewModel.isCameraLabPresented)
+    }
+}
