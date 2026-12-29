@@ -419,12 +419,12 @@ final class Phase12NormalModeAndColorPipelineTests: XCTestCase {
 
         // Dial positive EV on a film camera, then switch to Normal mode -> must cleanly reset to 0.0 EV
         vm.applyExposureBias(1.2)
-        try? await Task.sleep(for: .milliseconds(40))
+        await vm.flushHardwareSync()
         let biasBeforeNormal = await mockCamera.lastExposureBias
         XCTAssertEqual(Double(biasBeforeNormal ?? -99), 1.2, accuracy: 0.05)
 
         vm.selectNormalMode()
-        try? await Task.sleep(for: .milliseconds(40))
+        await vm.flushHardwareSync()
         XCTAssertTrue(vm.isNormalModeEnabled)
         XCTAssertEqual(vm.exposureBiasEV, 0.0, accuracy: 0.001)
         XCTAssertEqual(vm.activeStockOrSimulationLabel, "NORMAL · NEUTRAL")
@@ -444,20 +444,20 @@ final class Phase12NormalModeAndColorPipelineTests: XCTestCase {
         vm.selectCamera(BuiltInCameraProfiles.x100Vintage)
         vm.applyExposureBias(0.9)
         vm.selectFilmSimulation(.classicChrome)
-        try? await Task.sleep(for: .milliseconds(40))
+        await vm.flushHardwareSync()
         XCTAssertFalse(vm.isNormalModeEnabled)
         let simBias = await mockCamera.lastExposureBias
         XCTAssertEqual(Double(simBias ?? -99), 0.0, accuracy: 0.05, "Switching film simulation must clear stale hardware EV bias")
 
         vm.applyExposureBias(1.1)
         vm.selectFilmStock(BuiltInFilmStocks.portra400)
-        try? await Task.sleep(for: .milliseconds(40))
+        await vm.flushHardwareSync()
         XCTAssertFalse(vm.isNormalModeEnabled)
         let stockBias = await mockCamera.lastExposureBias
         XCTAssertEqual(Double(stockBias ?? -99), 0.0, accuracy: 0.05, "Switching film stock must clear stale hardware EV bias")
 
         vm.toggleNormalMode()
-        try? await Task.sleep(for: .milliseconds(40))
+        await vm.flushHardwareSync()
         XCTAssertTrue(vm.isNormalModeEnabled)
         let returnedBias = await mockCamera.lastExposureBias
         XCTAssertEqual(Double(returnedBias ?? -99), 0.0, accuracy: 0.001)

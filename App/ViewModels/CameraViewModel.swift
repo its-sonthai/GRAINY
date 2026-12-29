@@ -75,6 +75,24 @@ public final class CameraViewModel {
     public var statusNotice: String? = nil
 
     private var countdownTask: Task<Void, Never>? = nil
+    private var hardwareSyncTailTask: Task<Void, Never>? = nil
+
+    /// Serializes asynchronous hardware & live viewfinder updates in strict FIFO order so rapid
+    /// user changes (e.g., switching cameras followed immediately by WB/EV/Lens/Film Stock tweaks)
+    /// can never arrive out of order on AVFoundation or LiveFrameStore and clobber newer selections.
+    private func enqueueHardwareSync(_ operation: @escaping @MainActor () async -> Void) {
+        let previous = hardwareSyncTailTask
+        let next = Task { @MainActor in
+            await previous?.value
+            await operation()
+        }
+        hardwareSyncTailTask = next
+    }
+
+    /// Awaits all queued asynchronous hardware and live viewfinder synchronization work.
+    public func flushHardwareSync() async {
+        await hardwareSyncTailTask?.value
+    }
 
     public init(
         catalogService: any CameraCatalogServicing,
@@ -372,7 +390,9 @@ public final class CameraViewModel {
            let stock = catalogService.filmStock(for: stockID) {
             activeFilmStock = stock
             let service = cameraService
-            Task { await service.updateActiveFilmStock(stock) }
+            enqueueHardwareSync {
+                await service.updateActiveFilmStock(stock)
+            }
         }
     }
 
@@ -382,6 +402,7 @@ public final class CameraViewModel {
 
     public func onCameraDisappear() async {
         cancelCountdown()
+        await flushHardwareSync()
         await cameraService.stopSession()
         sessionState = .idle
     }
@@ -423,6 +444,7 @@ public final class CameraViewModel {
     private func startCameraSession() async {
         sessionState = .configuring
         do {
+            await flushHardwareSync()
             let caps = try await cameraService.startSession()
             capabilities = caps
             currentZoomFactor = selectedLens.zoomFactor
@@ -497,7 +519,7 @@ public final class CameraViewModel {
         let analytics = analyticsService
         let isRunning = (sessionState == .running)
 
-        Task {
+        enqueueHardwareSync {
             await service.updateNormalMode(true)
             await service.updateActiveFilmStock(nil)
             await service.updateActiveRecipe(nil)
@@ -591,7 +613,7 @@ public final class CameraViewModel {
         let wbKelvin = hardwareWBCustomKelvin
         let isRunning = (sessionState == .running)
 
-        Task {
+        enqueueHardwareSync {
             await service.updateNormalMode(false)
             await service.updateActiveProfile(profile)
             await service.updateActiveFilmStock(stock)
@@ -637,7 +659,7 @@ public final class CameraViewModel {
         let stockID = stock?.id ?? "native"
         let ev = hardwareExposureBiasDelta
         let isRunning = (sessionState == .running)
-        Task {
+        enqueueHardwareSync {
             await service.updateNormalMode(false)
             await service.updateActiveFilmStock(stock)
             await service.updateActiveRecipe(nil)
@@ -680,10 +702,11 @@ public final class CameraViewModel {
         let simID = simulation.rawValue
         let ev = hardwareExposureBiasDelta
         let isRunning = (sessionState == .running)
-        Task {
+        let updatedRecipe = recipe
+        enqueueHardwareSync {
             await service.updateNormalMode(false)
             await service.updateActiveFilmStock(nil)
-            await service.updateActiveRecipe(recipe)
+            await service.updateActiveRecipe(updatedRecipe)
             if isRunning {
                 try? await service.setExposureBias(ev)
             }
@@ -703,9 +726,10 @@ public final class CameraViewModel {
         activeRecipe = recipe
 
         let service = cameraService
-        Task {
+        let updatedRecipe = recipe
+        enqueueHardwareSync {
             await service.updateNormalMode(false)
-            await service.updateActiveRecipe(recipe)
+            await service.updateActiveRecipe(updatedRecipe)
         }
     }
 
@@ -744,7 +768,7 @@ public final class CameraViewModel {
         let ev = hardwareExposureBiasDelta
         let isRunning = (sessionState == .running)
 
-        Task {
+        enqueueHardwareSync {
             await service.updateNormalMode(false)
             await service.updateActiveProfile(baseProfile)
             await service.updateActiveFilmStock(nil)
@@ -762,7 +786,7 @@ public final class CameraViewModel {
         let service = cameraService
         let ev = hardwareExposureBiasDelta
         let isRunning = (sessionState == .running)
-        Task {
+        enqueueHardwareSync {
             await service.updateActiveRecipe(nil)
             if isRunning {
                 try? await service.setExposureBias(ev)
@@ -783,6 +807,7 @@ public final class CameraViewModel {
         } else {
             aspectRatio = activeCamera.framing.defaultAspectRatio
         }
+        saveCurrentCameraSnapshotIfNeeded()
     }
 
     public func cycleTimer() {
@@ -815,15 +840,17 @@ public final class CameraViewModel {
 
     /// Selects a GPU optical lens attachment (Fisheye circular, Wide Fisheye, ND Filter, Vintage Glass, Prism) live.
     public func selectLensAttachment(_ lens: OpticalLensAttachment) {
-        if isNormalModeEnabled && lens != .standard {
+        let exitedNormalMode = isNormalModeEnabled && lens != .standard
+        if exitedNormalMode {
             isNormalModeEnabled = false
-            let service = cameraService
-            Task { await service.updateNormalMode(false) }
         }
         activeLensAttachment = lens
         saveCurrentCameraSnapshotIfNeeded()
         let service = cameraService
-        Task {
+        enqueueHardwareSync {
+            if exitedNormalMode {
+                await service.updateNormalMode(false)
+            }
             await service.updateActiveLensAttachment(lens)
         }
     }
@@ -848,7 +875,7 @@ public final class CameraViewModel {
         guard sessionState == .running else { return }
         let service = cameraService
         let k = hardwareWBCustomKelvin
-        Task {
+        enqueueHardwareSync {
             try? await service.setHardwareWhiteBalance(mode, customKelvin: k)
         }
     }
@@ -861,7 +888,7 @@ public final class CameraViewModel {
     public func setFrontCameraMirrored(_ mirrored: Bool) {
         settingsStore.settings.mirrorFrontCamera = mirrored
         let service = cameraService
-        Task {
+        enqueueHardwareSync {
             await service.setFrontCameraMirrored(mirrored)
         }
     }
@@ -891,7 +918,7 @@ public final class CameraViewModel {
         let url = lut.map { CubeLUTManager.fileURL(for: $0) }
         let strength = settingsStore.settings.activeLUTStrength
         let service = cameraService
-        Task {
+        enqueueHardwareSync {
             await service.updateCustomLUT(fileURL: url, strength: url == nil ? 0.0 : strength)
         }
     }
@@ -901,7 +928,7 @@ public final class CameraViewModel {
         settingsStore.settings.activeLUTStrength = clamped
         guard let url = activeCustomLUTURL else { return }
         let service = cameraService
-        Task {
+        enqueueHardwareSync {
             await service.updateCustomLUT(fileURL: url, strength: clamped)
         }
     }
@@ -987,10 +1014,11 @@ public final class CameraViewModel {
 
     public func applyExposureBias(_ ev: Double) {
         exposureBiasEV = ev
+        saveCurrentCameraSnapshotIfNeeded()
         guard sessionState == .running else { return }
         let service = cameraService
         let hardwareEV = hardwareExposureBiasDelta
-        Task {
+        enqueueHardwareSync {
             try? await service.setExposureBias(hardwareEV)
         }
     }
@@ -1020,7 +1048,7 @@ public final class CameraViewModel {
         guard sessionState == .running else { return }
 
         let service = cameraService
-        Task { @MainActor [weak self] in
+        enqueueHardwareSync { [weak self] in
             guard let self else { return }
             do {
                 let updatedCaps = try await service.selectLens(lens)
@@ -1036,7 +1064,7 @@ public final class CameraViewModel {
         guard sessionState == .running, selectedLens != .front else { return }
         currentZoomFactor = displayFactor
         let service = cameraService
-        Task { @MainActor [weak self] in
+        enqueueHardwareSync { [weak self] in
             guard let self else { return }
             if let applied = try? await service.setZoomFactor(displayFactor) {
                 self.currentZoomFactor = applied
@@ -1047,7 +1075,7 @@ public final class CameraViewModel {
     public func focusAndExpose(at normalizedPoint: NormalizedPoint) {
         guard sessionState == .running else { return }
         let service = cameraService
-        Task {
+        enqueueHardwareSync {
             try? await service.focusAndExpose(at: normalizedPoint)
         }
     }
@@ -1131,6 +1159,7 @@ public final class CameraViewModel {
         )
 
         do {
+            await flushHardwareSync()
             let originalPayload = try await cameraService.capturePhoto(request)
             let processedPayload = try await simulationService.renderStyledFinalPhoto(
                 from: originalPayload,

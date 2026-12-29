@@ -474,6 +474,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                 customLUTStrength: options.customLUTStrength,
                 isNormalMode: false
             ) {
+                try? FileManager.default.removeItem(at: inputMovieURL)
                 return CapturedPhotoPayload(
                     data: styledPhotoPayload.data,
                     fileExtension: styledPhotoPayload.fileExtension,

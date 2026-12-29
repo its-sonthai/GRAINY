@@ -253,21 +253,32 @@ final class Phase13DazzUpgradesTests: XCTestCase {
         vm.selectInstantFrame(.iceBlue)
         vm.selectHardwareWhiteBalance(.cloudy)
         vm.setFrontCameraMirrored(false)
-        try? await Task.sleep(for: .milliseconds(40))
+        await vm.flushHardwareSync()
 
+        // Verify strict FIFO hardware synchronization (rapid back-to-back calls never clobbered by selectCamera)
         let mirroredState = await mockCamera.lastFrontMirrored
         let wbState = await mockCamera.lastHardwareWBMode
+        let lensState = await mockCamera.lastLensAttachment
+        let biasState = await mockCamera.lastExposureBias
+        let expectedBiasDelta = 0.8 - Double(BuiltInCameraProfiles.x100Vintage.toneResponse.exposureEV)
         XCTAssertEqual(mirroredState, false)
         XCTAssertEqual(wbState, .cloudy)
+        XCTAssertEqual(lensState, .fisheyeCircular)
+        XCTAssertEqual(Double(biasState ?? -99), expectedBiasDelta, accuracy: 0.02)
 
-        // Switch away to Golden Summer then back to X100 Vintage -> retained settings must restore
+        // Switch away to Golden Summer then back to X100 Vintage -> retained settings must restore on both UI and hardware
         vm.selectCamera(BuiltInCameraProfiles.goldenSummer)
         XCTAssertEqual(vm.activeLensAttachment, .standard)
         vm.selectCamera(BuiltInCameraProfiles.x100Vintage)
+        await vm.flushHardwareSync()
         XCTAssertEqual(vm.exposureBiasEV, 0.8, accuracy: 0.05)
         XCTAssertEqual(vm.activeLensAttachment, .fisheyeCircular)
         XCTAssertEqual(vm.activeInstantFrame, .iceBlue)
         XCTAssertEqual(vm.hardwareWBMode, .cloudy)
+        let restoredWB = await mockCamera.lastHardwareWBMode
+        let restoredLens = await mockCamera.lastLensAttachment
+        XCTAssertEqual(restoredWB, .cloudy)
+        XCTAssertEqual(restoredLens, .fisheyeCircular)
 
         // 3. Direct Photo Library Import develops & saves into vault
         let sampleImg = try makeSolidDisplayP3Image(r: 0.55, g: 0.48, b: 0.42, width: 320, height: 240)
