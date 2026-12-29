@@ -157,7 +157,7 @@ struct PaywallScreen: View {
                 accentHex: "#C9853B"
             )
             PaywallPreviewTile(
-                imageData: calibrationViewModel.simulatedImagesByCameraID[ExtendedCameraID.medium6x6] ?? calibrationViewModel.simulatedImagesByCameraID[LaunchCameraID.goldenSummer],
+                imageData: calibrationViewModel.simulatedImagesByCameraID[ExtendedCameraID.mediumFormat6x6] ?? calibrationViewModel.simulatedImagesByCameraID[LaunchCameraID.goldenSummer],
                 stockLabel: "6×6 TLR",
                 accentHex: "#B87A3E"
             )

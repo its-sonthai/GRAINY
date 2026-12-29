@@ -129,7 +129,7 @@ public struct MechanicalDialSlider: View {
     }
 
     /// Formats values naturally according to camera nomenclature (5600K, f/2.8, 1.10×, 32%, +1.5, 0).
-    public static func formatDisplayValue(
+    nonisolated public static func formatDisplayValue(
         _ value: Double,
         range: ClosedRange<Double>,
         step: Double,
