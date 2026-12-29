@@ -58,6 +58,7 @@ public final class CameraViewModel {
     public var isExposureDialVisible: Bool = false
     public var isQuickControlDrawerVisible: Bool = false
     public var isCameraSwitcherPresented: Bool = false
+    public var isFilmSelectorPresented: Bool = false
     public var isCameraSpecsPresented: Bool = false
     public var isCalibrationMatrixPresented: Bool = false
     public var isCameraLabPresented: Bool = false
@@ -105,12 +106,12 @@ public final class CameraViewModel {
         self.dateStampStyle = initial.framing.defaultDateStamp
         self.exposureBiasEV = Double(initial.toneResponse.exposureEV)
 
-        if let defaultSim = initial.experience.defaultSimulation {
-            self.activeSimulation = defaultSim
-        } else if !isRunningTests,
-                  let savedSimRaw = settingsStore.settings.lastSelectedSimulationRaw,
-                  let savedSim = FilmSimulationType(rawValue: savedSimRaw) {
+        if !isRunningTests,
+           let savedSimRaw = settingsStore.settings.lastSelectedSimulationRaw,
+           let savedSim = FilmSimulationType(rawValue: savedSimRaw) {
             self.activeSimulation = savedSim
+        } else if let defaultSim = initial.experience.defaultSimulation {
+            self.activeSimulation = defaultSim
         }
 
         if !isRunningTests,
@@ -393,7 +394,11 @@ public final class CameraViewModel {
 
     /// Loads an independent Film Stock into the active analog camera (or switches to Classic SLR if the current body
     /// does not accept film rolls) and updates the live Metal viewfinder immediately.
-    public func selectFilmStock(_ stock: FilmStock?) {
+    public func selectFilmStock(_ stock: FilmStock?, ignoreRollLock: Bool = false) {
+        if !ignoreRollLock, let roll = activeFilmRoll, roll.filmStockID != stock?.id {
+            statusNotice = "Roll \"\(roll.title)\" is loaded with \(roll.filmStockName ?? roll.cameraDisplayName). Finish or unload the roll to swap film stocks."
+            return
+        }
         if let stock {
             guard subscriptionState.canAccessFilmStock(stock) else {
                 statusNotice = "\(stock.name) is included with GRAINY Pro."
@@ -702,6 +707,13 @@ public final class CameraViewModel {
 
             let rollForCapture = activeFilmRoll
             let nextFrameNumber = rollForCapture.map { $0.capturedCount + 1 }
+            let resolvedSimulationName: String? = if let fuji = activeRecipe?.fujifilmSettings {
+                fuji.filmSimulation.displayName
+            } else if isDigitalSimulationMode {
+                activeSimulation.displayName
+            } else {
+                nil
+            }
 
             let savedPhoto = try await photoVault.persistCapture(
                 originalPayload: originalPayload,
@@ -711,7 +723,9 @@ public final class CameraViewModel {
                 aspectRatio: aspectRatio,
                 saveOriginal: settingsStore.settings.saveOriginalPhotos,
                 filmRollID: rollForCapture?.id,
-                frameNumber: nextFrameNumber
+                frameNumber: nextFrameNumber,
+                filmStock: activeFilmStock,
+                simulationName: resolvedSimulationName
             )
 
             try photoStore?.insert(savedPhoto)

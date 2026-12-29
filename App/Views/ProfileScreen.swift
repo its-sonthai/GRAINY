@@ -5,7 +5,10 @@ import GrainyStorage
 import GrainyUI
 import SwiftUI
 
-/// User profile, owned camera collection, verified membership state, and local app & privacy settings.
+/// Minimalist darkroom Profile & Settings:
+/// - Clean restrained typography and hairline dividers (zero cluttered settings cards)
+/// - Quiet Pro membership invitation and owned miniature camera bag
+/// - Saved custom recipes & practical camera preferences including Mechanical Shutter Sound.
 struct ProfileScreen: View {
     @Bindable var viewModel: ProfileViewModel
     let hapticsEnabled: Bool
@@ -23,25 +26,22 @@ struct ProfileScreen: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: GrainySpacing.xl) {
-                    EditorialSectionHeader(
-                        kicker: L10n.t("PHOTOGRAPHER PROFILE", vi: "HỒ SƠ NHIẾP ẢNH", language: lang),
-                        title: viewModel.account.displayName ?? L10n.t("Darkroom Studio", vi: "Buồng tối cá nhân", language: lang),
-                        trailingLabel: viewModel.subscriptionState.plan.displayName,
-                        isDark: true
-                    )
-
-                    accountCard
-                    membershipCard
-                    cameraShelfSection
-                    customRecipesSection
-                    settingsSection
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 28) {
+                    minimalHeader
+                    membershipStrip
+                    cameraBagRow
+                    savedRecipesSection
+                    accountSection
+                    preferencesSection
                 }
-                .padding(GrainySpacing.lg)
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
             }
-            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+            .background(GrainyColors.warmBlack.ignoresSafeArea())
             .preferredColorScheme(.dark)
+            .toolbar(.hidden, for: .navigationBar)
             .task {
                 await viewModel.loadAccountAndEntitlements()
             }
@@ -84,23 +84,188 @@ struct ProfileScreen: View {
         }
     }
 
-    private var accountCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(viewModel.account.isAnonymous ? "GUEST SESSION" : "SIGNED IN WITH APPLE")
-                    .font(GrainyTypography.sectionKicker)
+    private var minimalHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(viewModel.account.displayName ?? L10n.t("Profile", vi: "Hồ sơ", language: lang))
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundStyle(GrainyColors.warmWhite)
+
+                Text(viewModel.subscriptionState.plan.displayName.uppercased())
+                    .font(GrainyTypography.instrumentSmall)
                     .tracking(1.1)
+                    .foregroundStyle(viewModel.subscriptionState.isProActive ? GrainyColors.meterAmber : GrainyColors.mutedSilver)
+            }
+            Spacer()
+        }
+    }
+
+    // MARK: - Quiet Curated Membership Strip
+
+    private var membershipStrip: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(viewModel.subscriptionState.isProActive
+                    ? L10n.t("GRAINY PRO COLLECTION", vi: "BỘ SƯU TẬP GRAINY PRO", language: lang)
+                    : L10n.t("COLLECTOR'S EDITION", vi: "PHIÊN BẢN SƯU TẦM", language: lang))
+                    .font(GrainyTypography.sectionKicker)
+                    .tracking(1.2)
                     .foregroundStyle(GrainyColors.meterAmber)
                 Spacer()
-                Text(viewModel.isBackendConfigured ? "SUPABASE READY" : "OFFLINE MODE")
-                    .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(viewModel.isBackendConfigured ? GrainyColors.sageOlive : GrainyColors.etchedSilver)
+                if !viewModel.subscriptionState.isProActive {
+                    Button {
+                        Task { await viewModel.restorePurchases() }
+                    } label: {
+                        Text(L10n.t("Restore", vi: "Khôi phục", language: lang))
+                            .font(.system(size: 12))
+                            .foregroundStyle(GrainyColors.etchedSilver)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
-            if viewModel.account.isAnonymous {
-                Text("Sign in with Apple to back up your custom recipes and profile across devices. Your photographs stay private on-device.")
-                    .font(GrainyTypography.uiCaption)
+            Text(L10n.t(
+                "Unlock all 21 camera bodies, 19 film stocks, 11 Fujifilm-inspired simulations, unlimited recipes, and full native Display P3 exports.",
+                vi: "Mở khóa đủ 21 máy ảnh, 19 cuộn phim, 11 giả lập Fujifilm, công thức không giới hạn và xuất ảnh độ phân giải gốc Display P3.",
+                language: lang
+            ))
+            .font(GrainyTypography.uiCaption)
+            .foregroundStyle(GrainyColors.cream.opacity(0.8))
+            .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
+                onOpenPaywall(.generalMembership)
+            } label: {
+                Text(viewModel.subscriptionState.isProActive
+                    ? L10n.t("VIEW MEMBERSHIP", vi: "XEM GÓI PRO", language: lang)
+                    : L10n.t("EXPLORE GRAINY PRO", vi: "KHÁM PHÁ GRAINY PRO", language: lang))
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(0.9)
+                    .foregroundStyle(GrainyColors.warmBlack)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(GrainyColors.warmWhite)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .background(GrainyColors.darkGraphite)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Miniature Camera Bag Row
+
+    private var cameraBagRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("MY CAMERAS (\(viewModel.ownedCameras.count))", vi: "MÁY ẢNH CỦA TÔI (\(viewModel.ownedCameras.count))", language: lang))
+                .font(GrainyTypography.sectionKicker)
+                .tracking(1.2)
+                .foregroundStyle(GrainyColors.etchedSilver)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(viewModel.ownedCameras) { profile in
+                        DazzCameraTile(
+                            profile: profile,
+                            isSelected: false,
+                            isLocked: !viewModel.subscriptionState.canAccess(profile.accessTier),
+                            bodyWidth: 68,
+                            bodyHeight: 50
+                        ) {
+                            onSelectCameraForShooting(profile)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Saved Custom Recipes
+
+    private var savedRecipesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L10n.t("SAVED RECIPES (\(viewModel.savedRecipes.count))", vi: "CÔNG THỨC ĐÃ LƯU (\(viewModel.savedRecipes.count))", language: lang))
+                    .font(GrainyTypography.sectionKicker)
+                    .tracking(1.2)
                     .foregroundStyle(GrainyColors.etchedSilver)
+                Spacer()
+                Button {
+                    activeLabRecipe = nil
+                    isLabPresented = true
+                } label: {
+                    Text("+ NEW")
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.meterAmber)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if viewModel.savedRecipes.isEmpty {
+                Text("Custom Fujifilm-inspired recipes you create appear here for instant camera loading.")
+                    .font(GrainyTypography.uiCaption)
+                    .foregroundStyle(GrainyColors.mutedSilver)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(viewModel.savedRecipes.enumerated()), id: \.element.id) { idx, recipe in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(recipe.name)
+                                    .font(GrainyTypography.uiTitle)
+                                    .foregroundStyle(GrainyColors.warmWhite)
+                                if let fuji = recipe.fujifilmSettings {
+                                    Text("\(fuji.filmSimulation.displayName) · \(fuji.dynamicRange.displayLabel)")
+                                        .font(GrainyTypography.instrumentSmall)
+                                        .foregroundStyle(GrainyColors.etchedSilver)
+                                }
+                            }
+                            Spacer()
+                            Button("Edit") {
+                                activeLabRecipe = recipe
+                                isLabPresented = true
+                            }
+                            .font(.system(size: 12))
+                            .foregroundStyle(GrainyColors.etchedSilver)
+                            .padding(.trailing, 8)
+                            .buttonStyle(.plain)
+
+                            Button("Shoot") {
+                                onSelectRecipeForShooting(recipe)
+                            }
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(GrainyColors.warmBlack)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(GrainyColors.warmWhite)
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 11)
+
+                        if idx < viewModel.savedRecipes.count - 1 {
+                            Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Cloud Recipe Sync / Apple Sign-In
+
+    private var accountSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("CLOUD BACKUP")
+                .font(GrainyTypography.sectionKicker)
+                .tracking(1.2)
+                .foregroundStyle(GrainyColors.etchedSilver)
+
+            if viewModel.account.isAnonymous {
+                Text("Sign in with Apple to sync custom recipes across devices. Photographs remain private on this iPhone.")
+                    .font(GrainyTypography.uiCaption)
+                    .foregroundStyle(GrainyColors.mutedSilver)
 
                 SignInWithAppleButton(.signIn) { request in
                     request.requestedScopes = [.fullName, .email]
@@ -125,352 +290,135 @@ struct ProfileScreen: View {
                     }
                 }
                 .signInWithAppleButtonStyle(.white)
-                .frame(height: 46)
-                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                .frame(height: 44)
+                .clipShape(Capsule())
             } else {
                 if let email = viewModel.account.email {
                     Text(email)
                         .font(GrainyTypography.uiBody)
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                        .foregroundStyle(GrainyColors.warmWhite)
                 }
 
-                if let sync = viewModel.lastSyncSummary {
-                    Text("Last synced \(sync.syncedAt.formatted(date: .abbreviated, time: .shortened)) · ↑\(sync.uploadedCount) ↓\(sync.downloadedCount)")
-                        .font(GrainyTypography.instrumentSmall)
-                        .foregroundStyle(GrainyColors.sageOlive)
-                }
-
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Button {
                         Task { await viewModel.syncRecipesWithCloud() }
                     } label: {
                         Text(viewModel.isSyncingCloud ? "SYNCING..." : "SYNC RECIPES")
                             .font(GrainyTypography.instrumentSmall)
-                            .tracking(0.9)
-                            .foregroundStyle(GrainyColors.charcoalPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(GrainyColors.ivoryPrimary)
-                            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                            .foregroundStyle(GrainyColors.warmBlack)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(GrainyColors.warmWhite)
+                            .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.isSyncingCloud)
 
-                    Button("SIGN OUT") {
+                    Button("Sign Out") {
                         Task { await viewModel.signOut() }
                     }
-                    .font(GrainyTypography.instrumentSmall)
+                    .font(.system(size: 12.5))
                     .foregroundStyle(GrainyColors.etchedSilver)
                     .buttonStyle(.plain)
 
                     Spacer()
 
-                    Button("DELETE CLOUD DATA") {
+                    Button("Delete Cloud Data") {
                         viewModel.isDeleteAccountConfirmPresented = true
                     }
-                    .font(GrainyTypography.instrumentSmall)
+                    .font(.system(size: 12))
                     .foregroundStyle(GrainyColors.safelightCrimson)
                     .buttonStyle(.plain)
                 }
             }
         }
-        .padding(GrainySpacing.md)
-        .background(GrainyColors.charcoalElevated)
-        .overlay(
-            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
     }
 
-    private var membershipCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(L10n.t("MEMBERSHIP", vi: "THÀNH VIÊN", language: lang))
-                    .font(GrainyTypography.sectionKicker)
-                    .tracking(1.2)
-                    .foregroundStyle(GrainyColors.meterAmber)
-                Spacer()
-                Text(viewModel.subscriptionState.isProActive
-                    ? L10n.t("ACTIVE", vi: "ĐANG HOẠT ĐỘNG", language: lang)
-                    : L10n.t("FREE TIER", vi: "MIỄN PHÍ", language: lang))
-                    .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(GrainyColors.ivoryPrimary)
-            }
+    // MARK: - Minimalist Preferences List (Hairline-Separated Rows)
 
-            Text(L10n.t("Collect Every Film Stock & Camera Body", vi: "Sở hữu trọn bộ máy phim & ống kính", language: lang))
-                .font(GrainyTypography.editorialHeadline)
-                .foregroundStyle(GrainyColors.ivoryPrimary)
-
-            Text(L10n.t(
-                "GRAINY Free includes all 5 launch cameras, standard export, and up to \(SubscriptionState.freeTierCustomRecipeLimit) custom recipes. GRAINY Pro expands your bag with exclusive stocks, unlimited Camera Lab recipes, high-resolution export, and advanced Film Rolls.",
-                vi: "Gói Miễn phí gồm đủ 5 máy ảnh khởi đầu, xuất ảnh chuẩn và tối đa \(SubscriptionState.freeTierCustomRecipeLimit) công thức tùy chỉnh. GRAINY Pro mở khóa toàn bộ máy ảnh, công thức không giới hạn, xuất ảnh độ phân giải gốc và cuộn phim 24/36 tấm.",
-                language: lang
-            ))
-                .font(GrainyTypography.uiCaption)
-                .foregroundStyle(GrainyColors.etchedSilver)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 10) {
-                Button {
-                    GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
-                    onOpenPaywall(.generalMembership)
-                } label: {
-                    Text(viewModel.subscriptionState.isProActive
-                        ? L10n.t("VIEW PRO MEMBERSHIP", vi: "XEM GÓI PRO", language: lang)
-                        : L10n.t("UPGRADE TO GRAINY PRO", vi: "NÂNG CẤP GRAINY PRO", language: lang))
-                        .font(GrainyTypography.instrumentSmall)
-                        .tracking(0.8)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .foregroundStyle(GrainyColors.charcoalPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(GrainyColors.ivoryPrimary)
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    Task { await viewModel.restorePurchases() }
-                } label: {
-                    Text(L10n.t("RESTORE", vi: "KHÔI PHỤC", language: lang))
-                        .font(GrainyTypography.instrumentSmall)
-                        .tracking(0.8)
-                        .lineLimit(1)
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(GrainySpacing.lg)
-        .background(GrainyColors.anodizedMetal)
-        .overlay(
-            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                .strokeBorder(GrainyColors.meterAmber.opacity(0.4), lineWidth: 0.75)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
-    }
-
-    private var cameraShelfSection: some View {
-        VStack(alignment: .leading, spacing: GrainySpacing.sm) {
-            Text(L10n.t("MY CAMERA COLLECTION (\(viewModel.ownedCameras.count))", vi: "BỘ SƯU TẬP MÁY ẢNH (\(viewModel.ownedCameras.count))", language: lang))
-                .font(GrainyTypography.sectionKicker)
-                .tracking(1.2)
-                .foregroundStyle(GrainyColors.etchedSilver)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: GrainySpacing.sm) {
-                    ForEach(viewModel.ownedCameras) { profile in
-                        CameraBodyCard(
-                            profile: profile,
-                            isSelected: false,
-                            isLocked: !viewModel.subscriptionState.canAccess(profile.accessTier),
-                            isDark: true
-                        ) {
-                            onSelectCameraForShooting(profile)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var customRecipesSection: some View {
-        VStack(alignment: .leading, spacing: GrainySpacing.sm) {
-            HStack {
-                Text(L10n.t("FAVORITE & CUSTOM RECIPES (\(viewModel.savedRecipes.count))", vi: "CÔNG THỨC YÊU THÍCH & TÙY CHỈNH (\(viewModel.savedRecipes.count))", language: lang))
-                    .font(GrainyTypography.sectionKicker)
-                    .tracking(1.0)
-                    .foregroundStyle(GrainyColors.etchedSilver)
-
-                Spacer()
-
-                Button {
-                    activeLabRecipe = nil
-                    isLabPresented = true
-                } label: {
-                    Text(L10n.t("RECIPE STUDIO +", vi: "PHÒNG LAB +", language: lang))
-                        .font(GrainyTypography.instrumentSmall)
-                        .foregroundStyle(GrainyColors.meterAmber)
-                }
-                .buttonStyle(.plain)
-            }
-
-            if viewModel.savedRecipes.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Craft Your Own Film Recipe")
-                        .font(GrainyTypography.editorialHeadline)
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
-                    Text("Tune Film Simulation, Dynamic Range, Highlight/Shadow Tone, Color Chrome, Grain, Clarity, and 2D WB Shift in Recipe Studio. Free tier includes \(SubscriptionState.freeTierCustomRecipeLimit) custom recipe slots.")
-                        .font(GrainyTypography.uiCaption)
-                        .foregroundStyle(GrainyColors.etchedSilver)
-                }
-                .padding(GrainySpacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(GrainyColors.charcoalElevated)
-                .overlay(
-                    RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                        .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(viewModel.savedRecipes) { recipe in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    if recipe.isFavorite {
-                                        Image(systemName: "star.fill")
-                                            .font(.system(size: 10))
-                                            .foregroundStyle(GrainyColors.meterAmber)
-                                    }
-                                    Text(recipe.name)
-                                        .font(GrainyTypography.uiTitle)
-                                        .foregroundStyle(GrainyColors.ivoryPrimary)
-                                }
-                                if let fuji = recipe.fujifilmSettings {
-                                    Text("\(fuji.filmSimulation.displayName) · \(fuji.dynamicRange.displayLabel) · \(fuji.formattedWBShift)")
-                                        .font(GrainyTypography.instrumentSmall)
-                                        .foregroundStyle(GrainyColors.meterAmber)
-                                } else {
-                                    Text("\(Int(recipe.temperature))K · Grain \(Int(recipe.grain * 100))% · Halation \(Int(recipe.halation * 100))%")
-                                        .font(GrainyTypography.instrumentSmall)
-                                        .foregroundStyle(GrainyColors.etchedSilver)
-                                }
-                            }
-                            Spacer()
-                            Button("EDIT") {
-                                activeLabRecipe = recipe
-                                isLabPresented = true
-                            }
-                            .font(GrainyTypography.instrumentSmall)
-                            .foregroundStyle(GrainyColors.etchedSilver)
-                            .buttonStyle(.plain)
-
-                            Button("SHOOT") {
-                                onSelectRecipeForShooting(recipe)
-                            }
-                            .font(GrainyTypography.instrumentSmall)
-                            .foregroundStyle(GrainyColors.charcoalPrimary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(GrainyColors.ivoryPrimary)
-                            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-                            .buttonStyle(.plain)
-                        }
-                        .padding(12)
-                        .background(GrainyColors.charcoalElevated)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
-                    }
-                }
-            }
-        }
-    }
-
-    private var settingsSection: some View {
+    private var preferencesSection: some View {
         @Bindable var store = viewModel.settingsStore
 
-        return VStack(alignment: .leading, spacing: GrainySpacing.sm) {
-            Text(L10n.t("APP & PRIVACY SETTINGS", vi: "CÀI ĐẶT ỨNG DỤNG & QUYỀN RIÊNG TƯ", language: lang))
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.t("CAMERA & APP PREFERENCES", vi: "TÙY CHỈNH MÁY ẢNH & ỨNG DỤNG", language: lang))
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
                 .foregroundStyle(GrainyColors.etchedSilver)
 
             VStack(spacing: 0) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.t("Language", vi: "Ngôn ngữ", language: lang))
-                            .font(GrainyTypography.uiTitle)
-                            .foregroundStyle(GrainyColors.ivoryPrimary)
-                        Text(L10n.t("Switch interface between English and Vietnamese.", vi: "Chuyển ngôn ngữ giao diện giữa Tiếng Việt và Tiếng Anh.", language: lang))
-                            .font(GrainyTypography.uiCaption)
-                            .foregroundStyle(GrainyColors.etchedSilver)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 8)
-                    Picker(L10n.t("Language", vi: "Ngôn ngữ", language: lang), selection: $store.settings.language) {
+                    Text(L10n.t("Language", vi: "Ngôn ngữ", language: lang))
+                        .font(GrainyTypography.uiBody)
+                        .foregroundStyle(GrainyColors.warmWhite)
+                    Spacer()
+                    Picker("Language", selection: $store.settings.language) {
                         ForEach(AppLanguage.allCases) { option in
                             Text(option.displayName).tag(option)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 172)
+                    .frame(width: 168)
                 }
-                .padding(GrainySpacing.md)
+                .padding(.vertical, 12)
 
-                divider
+                hairline
 
-                settingToggle(
-                    title: L10n.t("Composition Grid (3×3)", vi: "Lưới ô vuông bố cục (3×3)", language: lang),
-                    subtitle: L10n.t("Show a 3×3 rule-of-thirds square grid overlay in the live camera viewfinder.", vi: "Hiển thị lưới ô vuông 3×3 trong khung ngắm giúp căn bố cục khi chụp.", language: lang),
-                    isOn: $store.settings.showCompositionGrid
+                preferenceToggle(
+                    title: L10n.t("Mechanical Shutter Sound", vi: "Âm thanh màn trập", language: lang),
+                    isOn: $store.settings.shutterSoundEnabled
                 )
 
-                divider
+                hairline
 
-                settingToggle(
-                    title: L10n.t("Viewfinder Framelines", vi: "Khung ngắm quang học", language: lang),
-                    subtitle: L10n.t("Display camera-specific optical guides and rangefinder corners.", vi: "Hiển thị khung ngắm đặc trưng từng máy ảnh và góc rangefinder.", language: lang),
-                    isOn: $store.settings.showFramelines
-                )
-
-                divider
-
-                settingToggle(
-                    title: L10n.t("Preserve Untouched Originals", vi: "Giữ ảnh gốc nguyên bản", language: lang),
-                    subtitle: L10n.t("Keep full-resolution original captures for before/after comparison and Recipe Studio re-edits.", vi: "Lưu bản gốc độ phân giải đầy đủ để so sánh Trước/Sau và chỉnh lại trong Recipe Studio.", language: lang),
-                    isOn: $store.settings.saveOriginalPhotos
-                )
-
-                divider
-
-                settingToggle(
-                    title: L10n.t("Mechanical Shutter Haptics", vi: "Rung phản hồi màn trập", language: lang),
-                    subtitle: L10n.t("Tactile feedback on shutter release, exposure dial ticks, and camera swaps.", vi: "Cảm giác rung cơ học khi bấm chụp, xoay vòng EV và đổi máy ảnh.", language: lang),
+                preferenceToggle(
+                    title: L10n.t("Shutter & Dial Haptics", vi: "Rung phản hồi cơ học", language: lang),
                     isOn: $store.settings.shutterHapticsEnabled
                 )
 
-                divider
+                hairline
 
-                settingToggle(
-                    title: L10n.t("Embed Location Metadata", vi: "Lưu vị trí GPS trong ảnh", language: lang),
-                    subtitle: L10n.t("Include GPS coordinates in exported photo EXIF.", vi: "Gắn tọa độ GPS vào thông số EXIF khi xuất ảnh.", language: lang),
+                preferenceToggle(
+                    title: L10n.t("Viewfinder Framelines", vi: "Khung ngắm quang học", language: lang),
+                    isOn: $store.settings.showFramelines
+                )
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Composition Grid (3×3)", vi: "Lưới bố cục (3×3)", language: lang),
+                    isOn: $store.settings.showCompositionGrid
+                )
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Preserve Untouched Originals", vi: "Giữ ảnh gốc nguyên bản", language: lang),
+                    isOn: $store.settings.saveOriginalPhotos
+                )
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Embed Location Metadata", vi: "Lưu tọa độ GPS", language: lang),
                     isOn: $store.settings.includeLocationMetadata
                 )
 
-                divider
+                hairline
 
-                settingToggle(
-                    title: L10n.t("Anonymous Product Analytics", vi: "Phân tích hiệu năng ẩn danh", language: lang),
-                    subtitle: L10n.t("Helps improve camera performance and stability. Opt out anytime.", vi: "Giúp cải thiện độ mượt và ổn định của ứng dụng. Có thể tắt bất cứ lúc nào.", language: lang),
+                preferenceToggle(
+                    title: L10n.t("Anonymous Analytics", vi: "Phân tích ẩn danh", language: lang),
                     isOn: Binding(
                         get: { store.settings.analyticsEnabled },
                         set: { viewModel.updateAnalyticsCollection($0) }
                     )
                 )
 
-                divider
+                hairline
 
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.t("Export Format", vi: "Định dạng xuất ảnh", language: lang))
-                            .font(GrainyTypography.uiBody)
-                            .foregroundStyle(GrainyColors.ivoryPrimary)
-                        Text("HEIF preserves wide-gamut Display P3 efficiently.")
-                            .font(GrainyTypography.uiCaption)
-                            .foregroundStyle(GrainyColors.etchedSilver)
-                    }
+                    Text(L10n.t("Export Format", vi: "Định dạng ảnh", language: lang))
+                        .font(GrainyTypography.uiBody)
+                        .foregroundStyle(GrainyColors.warmWhite)
                     Spacer()
                     Picker("Export Format", selection: $store.settings.exportFormat) {
                         ForEach(ExportFormat.allCases) { format in
@@ -480,55 +428,36 @@ struct ProfileScreen: View {
                     .pickerStyle(.segmented)
                     .frame(width: 120)
                 }
-                .padding(GrainySpacing.md)
+                .padding(.vertical, 12)
 
                 if let storage = viewModel.storageSummary {
-                    divider
-
+                    hairline
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Local Photo Vault")
-                                .font(GrainyTypography.uiBody)
-                                .foregroundStyle(GrainyColors.ivoryPrimary)
-                            Text("Originals: \(ByteCountFormatter.string(fromByteCount: storage.originalBytes, countStyle: .file)) · Simulated: \(ByteCountFormatter.string(fromByteCount: storage.processedBytes, countStyle: .file))")
-                                .font(GrainyTypography.uiCaption)
-                                .foregroundStyle(GrainyColors.etchedSilver)
-                        }
+                        Text("Local Photo Vault")
+                            .font(GrainyTypography.uiBody)
+                            .foregroundStyle(GrainyColors.warmWhite)
                         Spacer()
                         Text(ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
                             .font(GrainyTypography.instrumentReadout)
-                            .foregroundStyle(GrainyColors.meterAmber)
+                            .foregroundStyle(GrainyColors.etchedSilver)
                     }
-                    .padding(GrainySpacing.md)
+                    .padding(.vertical, 12)
                 }
             }
-            .background(GrainyColors.charcoalElevated)
-            .overlay(
-                RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
         }
     }
 
-    private func settingToggle(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(GrainyTypography.uiBody)
-                    .foregroundStyle(GrainyColors.ivoryPrimary)
-                Text(subtitle)
-                    .font(GrainyTypography.uiCaption)
-                    .foregroundStyle(GrainyColors.etchedSilver)
-            }
-        }
-        .tint(GrainyColors.meterAmber)
-        .padding(GrainySpacing.md)
+    private func preferenceToggle(title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(title, isOn: isOn)
+            .font(GrainyTypography.uiBody)
+            .foregroundStyle(GrainyColors.warmWhite)
+            .tint(GrainyColors.meterAmber)
+            .padding(.vertical, 11)
     }
 
-    private var divider: some View {
+    private var hairline: some View {
         Rectangle()
-            .fill(GrainyColors.hairlineDark)
+            .fill(GrainyColors.hairlineSubtle)
             .frame(height: 0.5)
     }
 }

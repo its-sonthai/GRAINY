@@ -9,21 +9,19 @@ import GrainyMonetization
 import GrainyStorage
 import Observation
 
-/// Five photography-workflow primary tabs: Camera, Cameras, Film, Gallery, Profile.
+/// Minimal 4-tab photography navigation: Camera (primary), Collection, Gallery, Profile.
 public enum RootTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
     case camera = 0
-    case cameras = 1
-    case film = 2
-    case gallery = 3
-    case profile = 4
+    case collection = 1
+    case gallery = 2
+    case profile = 3
 
     public var id: Int { rawValue }
 
     public var title: String {
         switch self {
         case .camera: "Camera"
-        case .cameras: "Cameras"
-        case .film: "Film"
+        case .collection: "Collection"
         case .gallery: "Gallery"
         case .profile: "Profile"
         }
@@ -32,12 +30,20 @@ public enum RootTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
     public var symbolName: String {
         switch self {
         case .camera: "camera.aperture"
-        case .cameras: "camera.on.rectangle"
-        case .film: "film.stack"
-        case .gallery: "photo.on.rectangle"
-        case .profile: "person.crop.square"
+        case .collection: "square.stack.3d.up"
+        case .gallery: "photo"
+        case .profile: "person"
         }
     }
+}
+
+/// Top-level sections inside the unified Collection tab.
+public enum CollectionSection: String, CaseIterable, Hashable, Sendable, Identifiable {
+    case cameras = "Cameras"
+    case film = "Film"
+    case recipes = "Recipes"
+
+    public var id: String { rawValue }
 }
 
 /// Cross-tab navigation coordinator keeping routing logic out of SwiftUI views.
@@ -45,6 +51,7 @@ public enum RootTab: Int, CaseIterable, Hashable, Sendable, Identifiable {
 @MainActor
 public final class AppRouter {
     public var selectedTab: RootTab = .camera
+    public var selectedCollectionSection: CollectionSection = .cameras
     public var activePaywallContext: PaywallContext? = nil
 
     public init(initialTab: RootTab = .camera) {
@@ -63,12 +70,24 @@ public final class AppRouter {
         selectedTab = .camera
     }
 
+    public func openCollection(section: CollectionSection = .cameras) {
+        selectedCollectionSection = section
+        selectedTab = .collection
+    }
+
     public func openCameras() {
-        selectedTab = .cameras
+        selectedCollectionSection = .cameras
+        selectedTab = .collection
     }
 
     public func openFilm() {
-        selectedTab = .film
+        selectedCollectionSection = .film
+        selectedTab = .collection
+    }
+
+    public func openRecipes() {
+        selectedCollectionSection = .recipes
+        selectedTab = .collection
     }
 
     public func openGallery() {
@@ -76,7 +95,8 @@ public final class AppRouter {
     }
 
     public func openExplore() {
-        selectedTab = .film
+        selectedCollectionSection = .recipes
+        selectedTab = .collection
     }
 
     public func openProfile() {

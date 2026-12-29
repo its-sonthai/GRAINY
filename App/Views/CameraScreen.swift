@@ -9,9 +9,12 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Adaptive camera-first shooting interface that transforms between Digital Simulation mode
-/// (Fujifilm-inspired live simulations, DR, WB, EV, collapsible quick control drawer)
-/// and Analog Film mode (loaded film canister, remaining exposure counter, film advance & flash recharge cues).
+/// Dazz Cam-inspired physical camera shooting screen:
+/// - Full-focus live Metal viewfinder on pure warm-black with minimal floating telemetry pills
+/// - Adaptive experience across Digital (Fujifilm simulations & quick dials), Analog (film canister & exposure counter),
+///   and CCD (compact digicam readouts)
+/// - Crisp 5-icon minimalist action strip and tactile physical bottom deck featuring
+///   recent photo thumbnail, large double-ring white shutter release, and the active 3D camera body switcher.
 struct CameraScreen: View {
     @Bindable var viewModel: CameraViewModel
     let calibrationViewModel: CalibrationViewModel
@@ -20,6 +23,7 @@ struct CameraScreen: View {
     let settingsStore: AppSettingsStore
     let onOpenGallery: () -> Void
     let onOpenGalleryRolls: () -> Void
+    var onOpenCollectionCameras: () -> Void = {}
     let onOpenFilmLibrary: () -> Void
     let makeLabViewModel: () -> CameraLabViewModel
     var onOpenPaywall: (PaywallContext) -> Void = { _ in }
@@ -32,60 +36,55 @@ struct CameraScreen: View {
         settingsStore.settings.language
     }
 
+    private var isCCDMode: Bool {
+        viewModel.activeCamera.category == .ccdDigital
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            topControlBar
-                .padding(.horizontal, GrainySpacing.md)
-                .padding(.top, GrainySpacing.xs)
+            minimalTopBar
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
                 .padding(.bottom, 6)
 
-            adaptiveTelemetryStrip
-                .padding(.horizontal, GrainySpacing.md)
-                .padding(.bottom, 6)
+            // Dominant live viewfinder with floating lower-edge Dazz-style circular telemetry pills
+            ZStack(alignment: .bottom) {
+                viewfinderSection
+                    .padding(.horizontal, 6)
 
-            viewfinderSection
-                .padding(.horizontal, GrainySpacing.sm)
-
-            if viewModel.isQuickControlDrawerVisible {
-                quickControlDrawer
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            if viewModel.isExposureDialVisible {
-                MechanicalDialSlider(
-                    title: L10n.t("Exposure Bias (HW)", vi: "Bù sáng EV (HW)", language: lang),
-                    value: Binding(
-                        get: { viewModel.exposureBiasEV },
-                        set: { viewModel.applyExposureBias($0) }
-                    ),
-                    range: Double(viewModel.capabilities.minExposureBias)...Double(viewModel.capabilities.maxExposureBias),
-                    step: 0.1,
-                    defaultValue: Double(viewModel.activeCamera.toneResponse.exposureEV),
-                    unitSuffix: "EV",
-                    isDark: true,
-                    hapticsEnabled: settingsStore.settings.shutterHapticsEnabled
-                )
-                .padding(.horizontal, GrainySpacing.lg)
-                .padding(.vertical, GrainySpacing.sm)
-                .background(GrainyColors.charcoalElevated)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(GrainyColors.hairlineDark).frame(height: 0.5)
+                if viewModel.authorizationStatus == .authorized {
+                    floatingViewfinderTelemetryBar
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 14)
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Contextual slide-in panel (Fujifilm simulation strip OR Hardware EV dial)
+            if viewModel.isQuickControlDrawerVisible {
+                contextualCameraControlStrip
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if viewModel.isExposureDialVisible {
+                exposureBiasPanel
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
             if let notice = viewModel.statusNotice {
                 noticeBanner(notice)
-                    .padding(.horizontal, GrainySpacing.md)
-                    .padding(.top, GrainySpacing.xs)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
             }
 
-            bottomShutterDeck
-                .padding(.horizontal, GrainySpacing.lg)
-                .padding(.top, GrainySpacing.sm)
-                .padding(.bottom, GrainySpacing.sm)
+            // Dazz Cam-inspired minimalist icon strip + physical bottom deck
+            VStack(spacing: 18) {
+                hardwareIconActionBar
+                physicalBottomDeck
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 14)
+            .padding(.bottom, 14)
         }
-        .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+        .background(GrainyColors.warmBlack.ignoresSafeArea())
         .task {
             await viewModel.onCameraAppear()
         }
@@ -99,6 +98,11 @@ struct CameraScreen: View {
                 await viewModel.handleSceneActiveChange(newPhase == .active)
             }
         }
+        .onChange(of: viewModel.isFilmAdvancing) { _, advancing in
+            if advancing {
+                GrainyHaptics.filmAdvance(enabled: settingsStore.settings.shutterHapticsEnabled)
+            }
+        }
         .sheet(isPresented: $viewModel.isCameraSwitcherPresented) {
             QuickCameraSwitcherSheet(
                 viewModel: viewModel,
@@ -107,6 +111,10 @@ struct CameraScreen: View {
                 onOpenCalibrationMatrix: {
                     viewModel.isCameraSwitcherPresented = false
                     viewModel.isCalibrationMatrixPresented = true
+                },
+                onOpenManageCollection: {
+                    viewModel.isCameraSwitcherPresented = false
+                    onOpenCollectionCameras()
                 },
                 onOpenCameraSpecs: {
                     viewModel.isCameraSwitcherPresented = false
@@ -121,8 +129,54 @@ struct CameraScreen: View {
                     onOpenPaywall(context)
                 }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.fraction(0.68), .large])
+            .presentationDragIndicator(.hidden)
+            .presentationBackground(GrainyColors.warmBlack)
+        }
+        .sheet(isPresented: $viewModel.isFilmSelectorPresented) {
+            FilmSelectorSheet(
+                filmStocks: viewModel.availableFilmStocks,
+                activeFilmStockID: viewModel.activeFilmStock?.id,
+                activeCamera: viewModel.activeCamera,
+                activeFilmRoll: viewModel.activeFilmRoll,
+                subscriptionState: viewModel.subscriptionState,
+                calibrationViewModel: calibrationViewModel,
+                hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                onSelectNative: {
+                    viewModel.selectFilmStock(nil)
+                },
+                onSelectFreestyle: { stock in
+                    viewModel.selectFilmStock(stock)
+                },
+                onLoadAsRoll: { stock in
+                    if viewModel.isFilmStockLocked(stock) {
+                        onOpenPaywall(.lockedFilmStock(stockName: stock.name))
+                        return
+                    }
+                    viewModel.selectFilmStock(stock)
+                    filmRollViewModel.selectedCamera = viewModel.activeCamera
+                    filmRollViewModel.selectedFilmStock = stock
+                    filmRollViewModel.selectedCapacity = filmRollViewModel.canSelectCapacity(stock.defaultExposures)
+                        ? stock.defaultExposures
+                        : .twelve
+                    filmRollViewModel.newRollTitle = stock.name
+                    filmRollViewModel.isBlindModeEnabled = false
+                    if let roll = filmRollViewModel.createAndLoadRoll() {
+                        viewModel.loadFilmRoll(roll)
+                    }
+                },
+                onOpenRollManager: {
+                    viewModel.isFilmSelectorPresented = false
+                    viewModel.isFilmRollSheetPresented = true
+                },
+                onOpenPaywall: { context in
+                    viewModel.isFilmSelectorPresented = false
+                    onOpenPaywall(context)
+                }
+            )
+            .presentationDetents([.large])
             .presentationDragIndicator(.visible)
+            .presentationBackground(GrainyColors.warmBlack)
         }
         .sheet(isPresented: $viewModel.isCameraSpecsPresented) {
             CameraSpecsSheet(
@@ -221,310 +275,561 @@ struct CameraScreen: View {
         }
     }
 
-    // MARK: - Adaptive Camera Telemetry Strip (Digital vs. Analog)
+    // MARK: - Minimal Top Header Strip (Quiet Hardware Marking)
 
-    private var adaptiveTelemetryStrip: some View {
-        HStack(spacing: 8) {
-            if viewModel.isDigitalSimulationMode {
-                let fuji = viewModel.activeDigitalFujifilmSettings
-                Button {
-                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        viewModel.isQuickControlDrawerVisible.toggle()
-                        if viewModel.isQuickControlDrawerVisible {
-                            viewModel.isExposureDialVisible = false
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(GrainyColors.fromHex(fuji.filmSimulation.accentHex))
-                            .frame(width: 6, height: 6)
-                        Text(fuji.filmSimulation.shortCode)
-                            .font(GrainyTypography.instrumentSmall)
-                            .foregroundStyle(GrainyColors.meterAmber)
-                        Text(fuji.dynamicRange.displayLabel)
-                            .font(GrainyTypography.instrumentSmall)
-                            .foregroundStyle(GrainyColors.ivoryPrimary)
-                        Text("·")
-                            .foregroundStyle(GrainyColors.etchedSilver)
-                        Text(fuji.whiteBalancePreset.shortCode)
-                            .font(GrainyTypography.instrumentSmall)
-                            .foregroundStyle(GrainyColors.etchedSilver)
-                        Image(systemName: viewModel.isQuickControlDrawerVisible ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(GrainyColors.etchedSilver)
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(GrainyColors.charcoalElevated)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                            .strokeBorder(viewModel.isQuickControlDrawerVisible ? GrainyColors.meterAmber.opacity(0.6) : GrainyColors.hairlineDark, lineWidth: 0.75)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+    private var minimalTopBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                viewModel.isCameraSpecsPresented = true
+            } label: {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(GrainyColors.fromHex(viewModel.activeCamera.experience.accentHex))
+                        .frame(width: 6, height: 6)
+                    Text(viewModel.activeCamera.displayName)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .tracking(1.0)
+                        .foregroundStyle(GrainyColors.warmWhite)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
+            }
+            .buttonStyle(.plain)
 
-                Spacer()
+            Spacer(minLength: 6)
 
+            // Quiet adaptive telemetry readout (Digital ISO/Shutter vs Analog Stock/Roll vs CCD Mode)
+            if viewModel.isDigitalSimulationMode {
                 Text("\(viewModel.activeISODisplayLabel) · \(viewModel.activeCamera.experience.defaultShutterLabel)")
                     .font(GrainyTypography.instrumentSmall)
                     .monospacedDigit()
                     .foregroundStyle(GrainyColors.etchedSilver)
+            } else if isCCDMode {
+                Text("CCD · FINE · \(viewModel.activeISODisplayLabel)")
+                    .font(GrainyTypography.instrumentSmall)
+                    .monospacedDigit()
+                    .foregroundStyle(GrainyColors.sageOlive)
+            } else if let roll = viewModel.activeFilmRoll {
+                Text("\(roll.remainingExposures) EXP LEFT")
+                    .font(GrainyTypography.instrumentSmall)
+                    .monospacedDigit()
+                    .foregroundStyle(GrainyColors.meterAmber)
             } else {
-                // Analog / Special mode readout
+                Text(viewModel.activeFilmStock?.code ?? viewModel.activeCamera.experience.filmStockCode)
+                    .font(GrainyTypography.instrumentSmall)
+                    .monospacedDigit()
+                    .foregroundStyle(GrainyColors.etchedSilver)
+            }
+
+            // Aspect ratio subtle tap
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewModel.cycleAspectRatio()
+                }
+            } label: {
+                Text(viewModel.aspectRatio.displayLabel)
+                    .font(GrainyTypography.instrumentSmall)
+                    .monospacedDigit()
+                    .foregroundStyle(GrainyColors.warmWhite.opacity(0.85))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3.5)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Aspect ratio \(viewModel.aspectRatio.displayLabel)")
+
+            // Subtle 3x3 grid toggle
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                settingsStore.settings.showCompositionGrid.toggle()
+            } label: {
+                Image(systemName: "grid")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(settingsStore.settings.showCompositionGrid ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Toggle composition grid")
+        }
+    }
+
+    // MARK: - Floating Lower-Edge Viewfinder Telemetry Pills (Dazz Cam Signature)
+
+    private var floatingViewfinderTelemetryBar: some View {
+        HStack(spacing: 8) {
+            // Left circular pill: Film Roll / Film Counter OR Date Stamp
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                if viewModel.activeCamera.experience.supportsFilmRollSelection {
+                    viewModel.isFilmSelectorPresented = true
+                } else if viewModel.isDigitalSimulationMode {
+                    viewModel.isCameraLabPresented = true
+                } else {
+                    viewModel.cycleDateStampStyle()
+                }
+            } label: {
+                DazzViewfinderPill(isActive: viewModel.activeFilmRoll != nil || (isCCDMode && viewModel.dateStampStyle != .none)) {
+                    HStack(spacing: 4) {
+                        if let roll = viewModel.activeFilmRoll {
+                            Image(systemName: roll.isBlindMode ? "lock.fill" : "film")
+                                .font(.system(size: 11, weight: .medium))
+                            Text("\(roll.remainingExposures)")
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .monospacedDigit()
+                        } else if viewModel.isDigitalSimulationMode {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 12, weight: .medium))
+                        } else if viewModel.activeCamera.experience.supportsFilmRollSelection {
+                            Image(systemName: "film")
+                                .font(.system(size: 12, weight: .medium))
+                        } else {
+                            Text(viewModel.dateStampStyle == .none ? "DATE" : "'26")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(viewModel.isDigitalSimulationMode ? "Open Fujifilm Recipe Menu" : "Select Film Stock")
+
+            Spacer(minLength: 4)
+
+            // Center cluster: Mode/Sim/WB pill + Focal Length circle + Exposure Compensation pill
+            HStack(spacing: 7) {
+                // Active Simulation / Film Stock / WB pill (highlighted in crisp warm white when active)
                 Button {
                     GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                    if viewModel.activeCamera.experience.supportsFilmRollSelection {
+                    if viewModel.isDigitalSimulationMode {
                         withAnimation(.easeInOut(duration: 0.18)) {
                             viewModel.isQuickControlDrawerVisible.toggle()
                             if viewModel.isQuickControlDrawerVisible {
                                 viewModel.isExposureDialVisible = false
                             }
                         }
+                    } else if viewModel.activeCamera.experience.supportsFilmRollSelection {
+                        viewModel.isFilmSelectorPresented = true
                     } else {
-                        viewModel.isCameraSpecsPresented = true
+                        viewModel.cycleDateStampStyle()
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "film")
-                            .font(.system(size: 10))
-                            .foregroundStyle(GrainyColors.meterAmber)
-                        Text(viewModel.activeFilmStock?.name.uppercased() ?? viewModel.activeCamera.experience.filmStockCode)
-                            .font(GrainyTypography.instrumentSmall)
-                            .foregroundStyle(GrainyColors.ivoryPrimary)
-                            .lineLimit(1)
-                        if viewModel.activeCamera.experience.supportsFilmRollSelection {
-                            Image(systemName: viewModel.isQuickControlDrawerVisible ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(GrainyColors.etchedSilver)
+                    DazzViewfinderPill(isActive: viewModel.isQuickControlDrawerVisible || viewModel.isDigitalSimulationMode) {
+                        HStack(spacing: 4) {
+                            if viewModel.isDigitalSimulationMode {
+                                Text(viewModel.activeDigitalFujifilmSettings.filmSimulation.shortCode)
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            } else if let stock = viewModel.activeFilmStock {
+                                Text(stock.code)
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            } else {
+                                Image(systemName: "thermometer.medium")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
                         }
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(GrainyColors.charcoalElevated)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                            .strokeBorder(viewModel.isQuickControlDrawerVisible ? GrainyColors.meterAmber.opacity(0.6) : GrainyColors.hairlineDark, lineWidth: 0.75)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
                 }
                 .buttonStyle(.plain)
 
-                Spacer()
-
-                if let roll = viewModel.activeFilmRoll {
-                    Text("EXP \(roll.remainingExposures) LEFT · \(viewModel.activeISODisplayLabel)")
-                        .font(GrainyTypography.instrumentSmall)
-                        .monospacedDigit()
-                        .foregroundStyle(GrainyColors.meterAmber)
-                } else {
-                    Text("\(viewModel.activeISODisplayLabel) · \(viewModel.activeCamera.experience.focalLengthHintMM)MM")
-                        .font(GrainyTypography.instrumentSmall)
-                        .monospacedDigit()
-                        .foregroundStyle(GrainyColors.etchedSilver)
-                }
-            }
-        }
-    }
-
-    // MARK: - Collapsible Quick Control Drawer (Digital Simulation OR Analog Film Stock Picker)
-
-    private var quickControlDrawer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if viewModel.isDigitalSimulationMode {
-                let fuji = viewModel.activeDigitalFujifilmSettings
-
-                HStack {
-                    Text("FILM SIMULATION (SIM)")
-                        .font(GrainyTypography.instrumentSmall)
-                        .tracking(0.9)
-                        .foregroundStyle(GrainyColors.etchedSilver)
-                    Spacer()
-                    Button("RECIPE STUDIO →") {
-                        viewModel.isQuickControlDrawerVisible = false
-                        viewModel.isCameraLabPresented = true
+                // Focal length / rear lens switcher circle ("26" / "13" / "52" mm)
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.cycleRearLens()
+                } label: {
+                    DazzViewfinderPill(isActive: false) {
+                        Text(focalLengthPillLabel)
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .monospacedDigit()
                     }
-                    .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(GrainyColors.meterAmber)
-                    .buttonStyle(.plain)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Switch focal length, current \(viewModel.formattedZoomLabel)")
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(FilmSimulationType.allCases) { sim in
-                            let selected = fuji.filmSimulation == sim
-                            let locked = viewModel.isSimulationLocked(sim)
-                            Button {
-                                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                                if locked {
-                                    onOpenPaywall(.lockedSimulation(simulationName: sim.displayName))
-                                } else {
-                                    viewModel.selectFilmSimulation(sim)
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Circle()
-                                        .fill(GrainyColors.fromHex(sim.accentHex))
-                                        .frame(width: 6, height: 6)
-                                    Text(sim.shortCode)
-                                        .font(GrainyTypography.instrumentSmall)
-                                        .foregroundStyle(selected ? GrainyColors.charcoalPrimary : GrainyColors.ivoryPrimary)
-                                    if locked {
-                                        Image(systemName: "lock.fill")
-                                            .font(.system(size: 8))
-                                            .foregroundStyle(GrainyColors.meterAmber)
-                                    }
-                                }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 6)
-                                .background(selected ? GrainyColors.ivoryPrimary : GrainyColors.charcoalPrimary)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                                        .strokeBorder(selected ? GrainyColors.meterAmber : GrainyColors.hairlineDark, lineWidth: 0.75)
-                                )
-                                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-                            }
-                            .buttonStyle(.plain)
+                // Exposure Compensation pill (☀️ 0)
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        viewModel.isExposureDialVisible.toggle()
+                        if viewModel.isExposureDialVisible {
+                            viewModel.isQuickControlDrawerVisible = false
+                        }
+                    }
+                } label: {
+                    DazzViewfinderPill(isActive: viewModel.isExposureDialVisible) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sun.max")
+                                .font(.system(size: 12, weight: .medium))
+                            Text(formattedEVShort)
+                                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                .monospacedDigit()
                         }
                     }
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Exposure compensation \(formattedEVShort)")
+            }
 
-                // Quick Digital Dials: DR, WB, Grain, Color Chrome
-                HStack(spacing: 6) {
-                    quickCyclePill(label: "DR", value: fuji.dynamicRange.displayLabel) {
-                        let all = DynamicRangeMode.allCases
-                        let idx = all.firstIndex(of: fuji.dynamicRange) ?? 0
-                        let next = all[(idx + 1) % all.count]
-                        viewModel.updateQuickFujifilmSetting { $0.dynamicRange = next }
-                    }
-                    quickCyclePill(label: "WB", value: fuji.whiteBalancePreset.shortCode) {
-                        let all = WhiteBalancePreset.allCases
-                        let idx = all.firstIndex(of: fuji.whiteBalancePreset) ?? 0
-                        let next = all[(idx + 1) % all.count]
-                        viewModel.updateQuickFujifilmSetting { $0.whiteBalancePreset = next }
-                    }
-                    quickCyclePill(label: "GRAIN", value: fuji.grainStrength.displayLabel) {
-                        let all = GrainEffectStrength.allCases
-                        let idx = all.firstIndex(of: fuji.grainStrength) ?? 0
-                        let next = all[(idx + 1) % all.count]
-                        viewModel.updateQuickFujifilmSetting { $0.grainStrength = next }
-                    }
-                    quickCyclePill(label: "CHROME", value: fuji.colorChromeEffect.displayLabel) {
-                        let all = ColorChromeStrength.allCases
-                        let idx = all.firstIndex(of: fuji.colorChromeEffect) ?? 0
-                        let next = all[(idx + 1) % all.count]
-                        viewModel.updateQuickFujifilmSetting { $0.colorChromeEffect = next }
-                    }
-                }
-            } else {
-                // Quick Analog Film Stock selector
-                HStack {
-                    Text("LOAD FILM STOCK INTO \(viewModel.activeCamera.displayName)")
-                        .font(GrainyTypography.instrumentSmall)
-                        .tracking(0.8)
-                        .foregroundStyle(GrainyColors.etchedSilver)
-                    Spacer()
-                    Button("ALL 19 STOCKS →") {
-                        viewModel.isQuickControlDrawerVisible = false
-                        onOpenFilmLibrary()
-                    }
+            Spacer(minLength: 4)
+        }
+    }
+
+    private var focalLengthPillLabel: String {
+        if viewModel.selectedLens == .front { return "FR" }
+        let mm = Int((Double(viewModel.activeCamera.experience.focalLengthHintMM) * viewModel.currentZoomFactor).rounded())
+        return "\(mm)"
+    }
+
+    private var formattedEVShort: String {
+        if abs(viewModel.exposureBiasEV) < 0.05 { return "0" }
+        return String(format: "%+.1f", viewModel.exposureBiasEV)
+    }
+
+    // MARK: - Contextual Collapsible Trays (Fujifilm Quick Controls / Exposure Dial)
+
+    private var contextualCameraControlStrip: some View {
+        let fuji = viewModel.activeDigitalFujifilmSettings
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("FILM SIMULATION · \(fuji.filmSimulation.displayName.uppercased())")
                     .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(GrainyColors.meterAmber)
-                    .buttonStyle(.plain)
+                    .tracking(0.8)
+                    .foregroundStyle(GrainyColors.etchedSilver)
+                Spacer()
+                Button {
+                    viewModel.isQuickControlDrawerVisible = false
+                    viewModel.isCameraLabPresented = true
+                } label: {
+                    Text("RECIPE MENU →")
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.meterAmber)
                 }
+                .buttonStyle(.plain)
+            }
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(FilmSimulationType.allCases) { sim in
+                        let selected = fuji.filmSimulation == sim
+                        let locked = viewModel.isSimulationLocked(sim)
                         Button {
                             GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                            viewModel.selectFilmStock(nil)
+                            if locked {
+                                onOpenPaywall(.lockedSimulation(simulationName: sim.displayName))
+                            } else {
+                                viewModel.selectFilmSimulation(sim)
+                            }
                         } label: {
-                            Text("CAMERA NATIVE")
-                                .font(GrainyTypography.instrumentSmall)
-                                .foregroundStyle(viewModel.activeFilmStock == nil ? GrainyColors.charcoalPrimary : GrainyColors.ivoryPrimary)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 6)
-                                .background(viewModel.activeFilmStock == nil ? GrainyColors.ivoryPrimary : GrainyColors.charcoalPrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(GrainyColors.fromHex(sim.accentHex))
+                                    .frame(width: 6, height: 6)
+                                Text(sim.shortCode)
+                                    .font(GrainyTypography.instrumentSmall)
+                                    .foregroundStyle(selected ? GrainyColors.warmBlack : GrainyColors.warmWhite)
+                                if locked {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 8))
+                                        .foregroundStyle(GrainyColors.meterAmber)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(selected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                            .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
-
-                        ForEach(viewModel.compatibleFilmStocks) { stock in
-                            let selected = viewModel.activeFilmStock?.id == stock.id
-                            let locked = viewModel.isFilmStockLocked(stock)
-                            Button {
-                                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                                if locked {
-                                    onOpenPaywall(.lockedFilmStock(stockName: stock.name))
-                                } else {
-                                    viewModel.selectFilmStock(stock)
-                                }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Circle()
-                                        .fill(GrainyColors.fromHex(stock.accentHex))
-                                        .frame(width: 6, height: 6)
-                                    Text(stock.code)
-                                        .font(GrainyTypography.instrumentSmall)
-                                        .foregroundStyle(selected ? GrainyColors.charcoalPrimary : GrainyColors.ivoryPrimary)
-                                    if locked {
-                                        Image(systemName: "lock.fill")
-                                            .font(.system(size: 8))
-                                            .foregroundStyle(GrainyColors.meterAmber)
-                                    }
-                                }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 6)
-                                .background(selected ? GrainyColors.ivoryPrimary : GrainyColors.charcoalPrimary)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                                        .strokeBorder(selected ? GrainyColors.meterAmber : GrainyColors.hairlineDark, lineWidth: 0.75)
-                                )
-                                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-                            }
-                            .buttonStyle(.plain)
-                        }
                     }
                 }
             }
+
+            HStack(spacing: 6) {
+                compactDialChip(label: "DR", value: fuji.dynamicRange.displayLabel) {
+                    let all = DynamicRangeMode.allCases
+                    let idx = all.firstIndex(of: fuji.dynamicRange) ?? 0
+                    viewModel.updateQuickFujifilmSetting { $0.dynamicRange = all[(idx + 1) % all.count] }
+                }
+                compactDialChip(label: "WB", value: fuji.whiteBalancePreset.shortCode) {
+                    let all = WhiteBalancePreset.allCases
+                    let idx = all.firstIndex(of: fuji.whiteBalancePreset) ?? 0
+                    viewModel.updateQuickFujifilmSetting { $0.whiteBalancePreset = all[(idx + 1) % all.count] }
+                }
+                compactDialChip(label: "GRAIN", value: fuji.grainStrength.displayLabel) {
+                    let all = GrainEffectStrength.allCases
+                    let idx = all.firstIndex(of: fuji.grainStrength) ?? 0
+                    viewModel.updateQuickFujifilmSetting { $0.grainStrength = all[(idx + 1) % all.count] }
+                }
+                compactDialChip(label: "CHROME", value: fuji.colorChromeEffect.displayLabel) {
+                    let all = ColorChromeStrength.allCases
+                    let idx = all.firstIndex(of: fuji.colorChromeEffect) ?? 0
+                    viewModel.updateQuickFujifilmSetting { $0.colorChromeEffect = all[(idx + 1) % all.count] }
+                }
+            }
         }
-        .padding(.horizontal, GrainySpacing.md)
-        .padding(.vertical, 10)
-        .background(GrainyColors.charcoalElevated)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(GrainyColors.charcoalPrimary)
         .overlay(alignment: .top) {
-            Rectangle().fill(GrainyColors.hairlineDark).frame(height: 0.5)
+            Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
         }
     }
 
-    private func quickCyclePill(label: String, value: String, action: @escaping () -> Void) -> some View {
+    private func compactDialChip(label: String, value: String, action: @escaping () -> Void) -> some View {
         Button {
             GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
             action()
         } label: {
             VStack(spacing: 2) {
                 Text(label)
-                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(GrainyColors.etchedSilver)
+                    .font(.system(size: 8, weight: .medium, design: .monospaced))
+                    .foregroundStyle(GrainyColors.mutedSilver)
                 Text(value)
                     .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(GrainyColors.meterAmber)
+                    .foregroundStyle(GrainyColors.warmWhite)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
-            .background(GrainyColors.charcoalPrimary)
-            .overlay(
-                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+            .background(GrainyColors.darkGraphite)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Viewfinder
+    private var exposureBiasPanel: some View {
+        MechanicalDialSlider(
+            title: L10n.t("Exposure Compensation", vi: "Bù sáng EV", language: lang),
+            value: Binding(
+                get: { viewModel.exposureBiasEV },
+                set: { viewModel.applyExposureBias($0) }
+            ),
+            range: Double(viewModel.capabilities.minExposureBias)...Double(viewModel.capabilities.maxExposureBias),
+            step: 0.1,
+            defaultValue: Double(viewModel.activeCamera.toneResponse.exposureEV),
+            unitSuffix: "EV",
+            isDark: true,
+            hapticsEnabled: settingsStore.settings.shutterHapticsEnabled
+        )
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(GrainyColors.charcoalPrimary)
+        .overlay(alignment: .top) {
+            Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
+        }
+    }
+
+    // MARK: - Minimalist 5-Icon Hardware Bar (Direct Dazz Cam Rhythm)
+
+    private var hardwareIconActionBar: some View {
+        HStack {
+            // 1. Contextual Primary Tool: Recipe Studio (Digital) OR Film Stock Picker (Analog/Special)
+            minimalIconAction(
+                symbol: viewModel.isDigitalSimulationMode ? "slider.horizontal.3" : "film",
+                isActive: viewModel.activeRecipe != nil || viewModel.activeFilmStock != nil,
+                accessibility: viewModel.isDigitalSimulationMode ? "Recipe Studio" : "Select Film Stock"
+            ) {
+                if viewModel.isDigitalSimulationMode {
+                    viewModel.isCameraLabPresented = true
+                } else {
+                    viewModel.isFilmSelectorPresented = true
+                }
+            }
+
+            Spacer()
+
+            // 2. Film Roll Counter / Load Roll
+            minimalIconAction(
+                symbol: viewModel.activeFilmRoll != nil ? "film.stack.fill" : "film.stack",
+                badge: viewModel.activeFilmRoll.map { "\($0.remainingExposures)" },
+                isActive: viewModel.activeFilmRoll != nil,
+                accessibility: "Film Roll"
+            ) {
+                viewModel.isFilmRollSheetPresented = true
+            }
+
+            Spacer()
+
+            // 3. Self-Timer
+            minimalIconAction(
+                symbol: "timer",
+                badge: viewModel.timerDuration == .off ? nil : viewModel.timerDuration.displayLabel,
+                isActive: viewModel.timerDuration != .off,
+                accessibility: "Self timer \(viewModel.timerDuration.displayLabel)"
+            ) {
+                viewModel.cycleTimer()
+            }
+
+            Spacer()
+
+            // 4. Flash
+            minimalIconAction(
+                symbol: viewModel.flashMode.symbolName,
+                isActive: viewModel.flashMode == .on,
+                accessibility: "Flash \(viewModel.flashMode.displayLabel)"
+            ) {
+                viewModel.cycleFlashMode()
+            }
+            .opacity(viewModel.selectedLens == .front ? 0.35 : 1.0)
+
+            Spacer()
+
+            // 5. Flip Camera
+            minimalIconAction(
+                symbol: "arrow.triangle.2.circlepath",
+                isActive: viewModel.selectedLens == .front,
+                accessibility: "Flip front and rear camera"
+            ) {
+                viewModel.toggleFrontRearCamera()
+            }
+        }
+        .padding(.horizontal, 6)
+    }
+
+    private func minimalIconAction(
+        symbol: String,
+        badge: String? = nil,
+        isActive: Bool,
+        accessibility: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+            action()
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .light))
+                    .foregroundStyle(isActive ? GrainyColors.meterAmber : GrainyColors.warmWhite.opacity(0.92))
+                    .frame(width: 38, height: 34)
+
+                if let badge {
+                    Text(badge)
+                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(GrainyColors.warmBlack)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(GrainyColors.meterAmber)
+                        .clipShape(Capsule())
+                        .offset(x: 6, y: -3)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibility)
+    }
+
+    // MARK: - Iconic Physical Bottom Deck (Thumbnail · Shutter · Active 3D Camera Body)
+
+    private var physicalBottomDeck: some View {
+        HStack(alignment: .center) {
+            // Left: Soft-cornered recent photo thumbnail
+            recentPhotoThumbnailButton
+
+            Spacer()
+
+            // Center: Iconic physical white double-ring shutter release
+            TactileShutterButton(
+                shutterStyle: viewModel.activeCamera.experience.shutterStyle,
+                isEnabled: !viewModel.isCapturing && !viewModel.isFlashCharging,
+                hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                soundEnabled: settingsStore.settings.shutterSoundEnabled
+            ) {
+                let haptics = settingsStore.settings.shutterHapticsEnabled
+                viewModel.handleShutterTap {
+                    GrainyHaptics.dialTick(enabled: haptics)
+                }
+            }
+
+            Spacer()
+
+            // Right: Realistic miniature 3D body of the active camera (tap to open Dazz camera drawer!)
+            activeCameraBodySwitcherButton
+        }
+    }
+
+    private var recentPhotoThumbnailButton: some View {
+        Button {
+            GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+            onOpenGallery()
+        } label: {
+            ZStack {
+                GrainyColors.darkGraphite
+
+                #if canImport(UIKit)
+                if viewModel.isFilmstripSealedByBlindRoll {
+                    VStack(spacing: 2) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(GrainyColors.safelightCrimson)
+                        Text("SEALED")
+                            .font(.system(size: 7, weight: .bold, design: .monospaced))
+                            .foregroundStyle(GrainyColors.etchedSilver)
+                    }
+                } else if let thumbData = viewModel.lastCapturedThumbnailData,
+                          let uiImage = UIImage(data: thumbData) {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "photo")
+                        .font(.system(size: 18, weight: .light))
+                        .foregroundStyle(GrainyColors.etchedSilver)
+                }
+                #else
+                Image(systemName: "photo")
+                    .font(.system(size: 18, weight: .light))
+                    .foregroundStyle(GrainyColors.etchedSilver)
+                #endif
+            }
+            .frame(width: 54, height: 54)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open Gallery")
+    }
+
+    private var activeCameraBodySwitcherButton: some View {
+        Button {
+            GrainyHaptics.cameraSwitch(enabled: settingsStore.settings.shutterHapticsEnabled)
+            viewModel.isCameraSwitcherPresented = true
+        } label: {
+            VStack(spacing: 4) {
+                CameraBodyIllustrationView(
+                    style: viewModel.activeCamera.experience.bodyStyle,
+                    accentHex: viewModel.activeCamera.experience.accentHex,
+                    focalLengthMM: viewModel.activeCamera.experience.focalLengthHintMM,
+                    badgeCode: viewModel.activeCamera.experience.filmStockCode,
+                    compact: true
+                )
+                .frame(width: 64, height: 46)
+
+                Capsule()
+                    .fill(GrainyColors.darkGraphite)
+                    .overlay(
+                        Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+                    )
+                    .overlay(
+                        Text(viewModel.activeCamera.experience.filmStockCode)
+                            .font(.system(size: 8, weight: .medium, design: .monospaced))
+                            .foregroundStyle(GrainyColors.etchedSilver)
+                            .lineLimit(1)
+                    )
+                    .frame(width: 44, height: 15)
+            }
+            .frame(width: 68)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Switch camera, currently \(viewModel.activeCamera.displayName)")
+    }
+
+    // MARK: - Viewfinder Surface & Permission Cards
 
     @ViewBuilder
     private var viewfinderSection: some View {
@@ -567,66 +872,68 @@ struct CameraScreen: View {
     }
 
     private var permissionPrimerCard: some View {
-        VStack(spacing: GrainySpacing.md) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(GrainyColors.meterAmber)
-                .frame(width: 32, height: 3)
+        VStack(spacing: 18) {
+            CameraBodyIllustrationView(
+                style: viewModel.activeCamera.experience.bodyStyle,
+                accentHex: viewModel.activeCamera.experience.accentHex,
+                focalLengthMM: viewModel.activeCamera.experience.focalLengthHintMM,
+                badgeCode: viewModel.activeCamera.experience.filmStockCode,
+                compact: false
+            )
+            .frame(width: 148, height: 108)
 
-            Text("OPEN THE SHUTTER")
-                .font(GrainyTypography.sectionKicker)
-                .tracking(1.4)
-                .foregroundStyle(GrainyColors.etchedSilver)
+            VStack(spacing: 6) {
+                Text("OPEN THE SHUTTER")
+                    .font(GrainyTypography.sectionKicker)
+                    .tracking(1.6)
+                    .foregroundStyle(GrainyColors.meterAmber)
 
-            Text("Camera Access Required")
-                .font(GrainyTypography.editorialTitle)
-                .foregroundStyle(GrainyColors.ivoryPrimary)
+                Text("Camera Access Required")
+                    .font(GrainyTypography.editorialTitle)
+                    .foregroundStyle(GrainyColors.warmWhite)
 
-            Text("GRAINY uses your iPhone camera sensor to stream real-time film simulations through Metal and save full-resolution photographs.")
-                .font(GrainyTypography.uiBody)
-                .foregroundStyle(GrainyColors.etchedSilver)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, GrainySpacing.md)
+                Text("Allow camera access to shoot through GRAINY's real-time Metal film simulations.")
+                    .font(GrainyTypography.uiBody)
+                    .foregroundStyle(GrainyColors.etchedSilver)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+            }
 
             Button {
                 Task { await viewModel.requestCameraPermission() }
             } label: {
                 Text("ALLOW CAMERA ACCESS")
                     .font(GrainyTypography.cameraPlate)
-                    .tracking(1.1)
-                    .foregroundStyle(GrainyColors.charcoalPrimary)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(GrainyColors.ivoryPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                    .tracking(1.0)
+                    .foregroundStyle(GrainyColors.warmBlack)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 13)
+                    .background(GrainyColors.warmWhite)
+                    .clipShape(Capsule())
             }
             .buttonStyle(.plain)
-            .padding(.top, 4)
         }
-        .padding(GrainySpacing.lg)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(GrainyColors.charcoalElevated)
-        .overlay(
-            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+        .background(GrainyColors.charcoalPrimary)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private var permissionDeniedCard: some View {
-        VStack(spacing: GrainySpacing.md) {
-            Image(systemName: "camera.fill")
-                .font(.system(size: 28, weight: .light))
+        VStack(spacing: 16) {
+            Image(systemName: "camera.aperture")
+                .font(.system(size: 32, weight: .ultraLight))
                 .foregroundStyle(GrainyColors.etchedSilver)
 
             Text("Camera Permission Disabled")
                 .font(GrainyTypography.editorialHeadline)
-                .foregroundStyle(GrainyColors.ivoryPrimary)
+                .foregroundStyle(GrainyColors.warmWhite)
 
-            Text("Enable Camera access for GRAINY in iOS Settings to shoot live photos. You can still review your archive in Gallery.")
+            Text("Enable Camera access for GRAINY in iOS Settings to shoot live photos. Your gallery archive remains accessible.")
                 .font(GrainyTypography.uiCaption)
                 .foregroundStyle(GrainyColors.etchedSilver)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, GrainySpacing.md)
+                .padding(.horizontal, 24)
 
             HStack(spacing: 12) {
                 Button {
@@ -638,353 +945,38 @@ struct CameraScreen: View {
                 } label: {
                     Text("OPEN SETTINGS")
                         .font(GrainyTypography.cameraPlate)
-                        .tracking(1.0)
-                        .foregroundStyle(GrainyColors.charcoalPrimary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(GrainyColors.ivoryPrimary)
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                        .foregroundStyle(GrainyColors.warmBlack)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 11)
+                        .background(GrainyColors.warmWhite)
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
 
                 Button(action: onOpenGallery) {
                     Text("GALLERY")
                         .font(GrainyTypography.instrumentSmall)
-                        .tracking(1.0)
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                        )
+                        .foregroundStyle(GrainyColors.warmWhite)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .overlay(Capsule().strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(GrainySpacing.lg)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(GrainyColors.charcoalElevated)
-        .overlay(
-            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-    }
-
-    private var topControlBar: some View {
-        HStack(spacing: 6) {
-            hudPillButton(
-                icon: viewModel.flashMode.symbolName,
-                label: viewModel.flashMode.displayLabel,
-                isActive: viewModel.flashMode == .on
-            ) {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                viewModel.cycleFlashMode()
-            }
-            .opacity(viewModel.selectedLens == .front ? 0.45 : 1.0)
-            .accessibilityLabel("Flash mode, \(viewModel.flashMode.displayLabel)")
-
-            hudPillButton(
-                icon: nil,
-                label: viewModel.aspectRatio.displayLabel,
-                isActive: false
-            ) {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    viewModel.cycleAspectRatio()
-                }
-            }
-            .accessibilityLabel("Aspect ratio, \(viewModel.aspectRatio.displayLabel)")
-
-            hudPillButton(
-                icon: "timer",
-                label: viewModel.timerDuration.displayLabel,
-                isActive: viewModel.timerDuration != .off
-            ) {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                viewModel.cycleTimer()
-            }
-            .accessibilityLabel("Self timer, \(viewModel.timerDuration.displayLabel)")
-
-            hudPillButton(
-                icon: "calendar",
-                label: viewModel.dateStampStyle.displayLabel,
-                isActive: viewModel.dateStampStyle != .none
-            ) {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                viewModel.cycleDateStampStyle()
-            }
-            .accessibilityLabel("Date stamp, \(viewModel.dateStampStyle.displayLabel)")
-
-            Spacer(minLength: 2)
-
-            hudPillButton(
-                icon: "plusminus",
-                label: abs(viewModel.exposureBiasEV) < 0.05 ? "0.0" : String(format: "%+.1f", viewModel.exposureBiasEV),
-                isActive: viewModel.isExposureDialVisible || abs(viewModel.exposureBiasEV) > 0.05
-            ) {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    viewModel.isExposureDialVisible.toggle()
-                    if viewModel.isExposureDialVisible {
-                        viewModel.isQuickControlDrawerVisible = false
-                    }
-                }
-            }
-            .accessibilityLabel("Exposure bias, \(abs(viewModel.exposureBiasEV) < 0.05 ? "0.0" : String(format: "%+.1f", viewModel.exposureBiasEV)) EV")
-
-            Button {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                viewModel.isCameraLabPresented = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(viewModel.activeRecipe != nil ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
-                    .frame(width: 30, height: 30)
-                    .background(GrainyColors.charcoalElevated)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                            .strokeBorder(viewModel.activeRecipe != nil ? GrainyColors.meterAmber.opacity(0.6) : GrainyColors.hairlineDark, lineWidth: 0.75)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open Recipe Studio")
-        }
-    }
-
-    private var bottomShutterDeck: some View {
-        VStack(spacing: GrainySpacing.sm) {
-            HStack(spacing: 8) {
-                Button {
-                    GrainyHaptics.cameraSwitch(enabled: settingsStore.settings.shutterHapticsEnabled)
-                    viewModel.isCameraSwitcherPresented = true
-                } label: {
-                    HStack(spacing: 7) {
-                        Circle()
-                            .fill(GrainyColors.fromHex(viewModel.activeCamera.experience.accentHex))
-                            .frame(width: 8, height: 8)
-
-                        Text(viewModel.activeCamera.displayName)
-                            .font(GrainyTypography.cameraPlate)
-                            .tracking(1.0)
-                            .foregroundStyle(GrainyColors.ivoryPrimary)
-                            .lineLimit(1)
-
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(GrainyColors.etchedSilver)
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 8)
-                    .background(GrainyColors.charcoalElevated)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                            .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Switch virtual camera, current \(viewModel.activeCamera.displayName)")
-
-                Spacer(minLength: 4)
-
-                Button {
-                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                    settingsStore.settings.showCompositionGrid.toggle()
-                } label: {
-                    Image(systemName: "grid")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(settingsStore.settings.showCompositionGrid ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
-                        .frame(width: 32, height: 32)
-                        .background(GrainyColors.charcoalElevated)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                                .strokeBorder(
-                                    settingsStore.settings.showCompositionGrid ? GrainyColors.meterAmber.opacity(0.6) : GrainyColors.hairlineDark,
-                                    lineWidth: 0.75
-                                )
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.t("Toggle 3x3 composition grid", vi: "Bật tắt lưới ô vuông 3×3", language: lang))
-
-                Button {
-                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                    viewModel.isFilmRollSheetPresented = true
-                } label: {
-                    if let roll = viewModel.activeFilmRoll {
-                        FilmCounterBadge(
-                            captured: roll.capturedCount,
-                            capacity: roll.capacity.rawValue,
-                            isBlindMode: roll.isBlindMode
-                        )
-                    } else {
-                        HStack(spacing: 4) {
-                            Image(systemName: "film")
-                                .font(.system(size: 11))
-                            Text(L10n.t("ROLL", vi: "CUỘN", language: lang))
-                                .font(GrainyTypography.instrumentSmall)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(GrainyColors.charcoalElevated)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(viewModel.activeFilmRoll != nil ? "Active film roll status" : "Load virtual film roll")
-
-                Button {
-                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                    viewModel.cycleRearLens()
-                } label: {
-                    Text(viewModel.formattedZoomLabel)
-                        .font(GrainyTypography.instrumentReadout)
-                        .monospacedDigit()
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
-                        .frame(minWidth: 44, minHeight: 32)
-                        .padding(.horizontal, 6)
-                        .background(GrainyColors.charcoalElevated)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Switch focal length, current \(viewModel.formattedZoomLabel)")
-            }
-
-            HStack {
-                filmstripGalleryButton
-
-                Spacer()
-
-                TactileShutterButton(
-                    shutterStyle: viewModel.activeCamera.experience.shutterStyle,
-                    isEnabled: !viewModel.isCapturing && !viewModel.isFlashCharging,
-                    hapticsEnabled: settingsStore.settings.shutterHapticsEnabled
-                ) {
-                    let haptics = settingsStore.settings.shutterHapticsEnabled
-                    viewModel.handleShutterTap {
-                        GrainyHaptics.dialTick(enabled: haptics)
-                    }
-                }
-
-                Spacer()
-
-                Button {
-                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                    viewModel.toggleFrontRearCamera()
-                } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath.camera")
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
-                        .frame(width: 48, height: 48)
-                        .background(GrainyColors.charcoalElevated)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                        )
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Flip front or rear camera")
-            }
-        }
-    }
-
-    private var filmstripGalleryButton: some View {
-        Button {
-            GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-            onOpenGallery()
-        } label: {
-            ZStack {
-                GrainyColors.charcoalElevated
-
-                #if canImport(UIKit)
-                if viewModel.isFilmstripSealedByBlindRoll {
-                    VStack(spacing: 2) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(GrainyColors.safelightCrimson)
-                        Text("SEALED")
-                            .font(.system(size: 7, weight: .bold, design: .monospaced))
-                            .foregroundStyle(GrainyColors.etchedSilver)
-                    }
-                } else if let thumbData = viewModel.lastCapturedThumbnailData,
-                          let uiImage = UIImage(data: thumbData) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Image(systemName: "photo.stack")
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
-                }
-                #else
-                Image(systemName: "photo.stack")
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(GrainyColors.ivoryPrimary)
-                #endif
-            }
-            .frame(width: 48, height: 48)
-            .clipped()
-            .overlay(
-                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open Gallery")
-    }
-
-    private func hudPillButton(icon: String?, label: String, isActive: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 10, weight: .medium))
-                }
-                Text(label)
-                    .font(GrainyTypography.instrumentSmall)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .foregroundStyle(isActive ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 6)
-            .background(GrainyColors.charcoalElevated)
-            .overlay(
-                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                    .strokeBorder(isActive ? GrainyColors.meterAmber.opacity(0.6) : GrainyColors.hairlineDark, lineWidth: 0.75)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-        }
-        .buttonStyle(.plain)
+        .background(GrainyColors.charcoalPrimary)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func noticeBanner(_ message: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(spacing: 10) {
             Text(message)
                 .font(GrainyTypography.uiCaption)
-                .foregroundStyle(GrainyColors.ivoryPrimary)
+                .foregroundStyle(GrainyColors.warmWhite)
                 .fixedSize(horizontal: false, vertical: true)
-
             Spacer(minLength: 4)
-
             Button {
                 viewModel.dismissNotice()
             } label: {
@@ -995,13 +987,9 @@ struct CameraScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss notice")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background(GrainyColors.anodizedMetal)
-        .overlay(
-            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+        .background(GrainyColors.darkGraphite)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }

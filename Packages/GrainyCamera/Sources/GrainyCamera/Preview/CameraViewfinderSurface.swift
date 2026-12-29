@@ -80,13 +80,13 @@ public struct CameraViewfinderSurface: View {
     public var body: some View {
         GeometryReader { proxy in
             ZStack {
-                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                    .fill(GrainyColors.charcoalElevated)
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(GrainyColors.charcoalPrimary)
 
                 #if canImport(UIKit)
                 if let frameStore, sessionState == .running || sessionState == .interrupted {
                     MetalCameraPreviewView(frameStore: frameStore)
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 #endif
 
@@ -146,13 +146,13 @@ public struct CameraViewfinderSurface: View {
 
                 // Mechanical shutter blackout curtain or direct xenon flash strobe feedback
                 Rectangle()
-                    .fill(useFlashStrobeOnShutter ? GrainyColors.ivoryPrimary : GrainyColors.charcoalPrimary)
+                    .fill(useFlashStrobeOnShutter ? GrainyColors.ivoryPrimary : GrainyColors.warmBlack)
                     .opacity(shutterCurtainOpacity)
                     .allowsHitTesting(false)
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle())

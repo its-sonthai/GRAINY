@@ -17,7 +17,8 @@ private enum VaultThumbnailMemoryCache {
 }
 #endif
 
-/// Loads, decodes once, and caches persisted thumbnails from PhotoVaultServicing for smooth 60/120fps gallery scrolling.
+/// Loads, decodes off the main thread, and caches persisted thumbnails from PhotoVaultServicing.
+/// Uses file modification timestamp in the cache key so non-destructive Recipe Studio re-renders refresh cleanly.
 struct VaultThumbnailView: View {
     let relativePath: String
     let fallbackLabel: String
@@ -29,38 +30,46 @@ struct VaultThumbnailView: View {
 
     var body: some View {
         ZStack {
-            GrainyColors.mutedBeige
+            GrainyColors.darkGraphite
 
             #if canImport(UIKit)
             if let decodedImage {
                 Image(uiImage: decodedImage)
                     .resizable()
                     .scaledToFill()
-            } else {
+            } else if !fallbackLabel.isEmpty {
                 Text(fallbackLabel)
                     .font(GrainyTypography.instrumentSmall)
-                    .foregroundStyle(GrainyColors.inkSecondary)
+                    .foregroundStyle(GrainyColors.mutedSilver)
                     .multilineTextAlignment(.center)
                     .padding(6)
             }
             #else
             Text(fallbackLabel)
                 .font(GrainyTypography.instrumentSmall)
-                .foregroundStyle(GrainyColors.inkSecondary)
+                .foregroundStyle(GrainyColors.mutedSilver)
             #endif
         }
         .clipped()
         .task(id: relativePath) {
             #if canImport(UIKit)
-            let key = relativePath as NSString
-            if let cached = VaultThumbnailMemoryCache.cache.object(forKey: key) {
+            let url = photoVault.fileURL(for: relativePath)
+            let modStamp: TimeInterval = (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            let cacheKey = "\(relativePath)#\(Int(modStamp))" as NSString
+            if let cached = VaultThumbnailMemoryCache.cache.object(forKey: cacheKey) {
                 decodedImage = cached
                 return
             }
-            if let data = await photoVault.loadData(for: relativePath),
-               let image = UIImage(data: data) {
-                VaultThumbnailMemoryCache.cache.setObject(image, forKey: key, cost: data.count)
-                decodedImage = image
+            if let data = await photoVault.loadData(for: relativePath) {
+                let image = await Task.detached(priority: .userInitiated) {
+                    UIImage(data: data)
+                }.value
+                if let image {
+                    VaultThumbnailMemoryCache.cache.setObject(image, forKey: cacheKey, cost: data.count)
+                    decodedImage = image
+                } else {
+                    decodedImage = nil
+                }
             } else {
                 decodedImage = nil
             }

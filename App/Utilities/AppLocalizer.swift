@@ -13,29 +13,42 @@ public enum L10n {
 
     public static func tabTitle(_ tab: RootTab, language: AppLanguage) -> String {
         switch (tab, language) {
-        case (.camera, .english): "CAMERA"
-        case (.camera, .vietnamese): "CHỤP"
-        case (.cameras, .english): "CAMERAS"
-        case (.cameras, .vietnamese): "MÁY ẢNH"
-        case (.film, .english): "FILM"
-        case (.film, .vietnamese): "PHIM"
-        case (.gallery, .english): "GALLERY"
-        case (.gallery, .vietnamese): "THƯ VIỆN"
-        case (.profile, .english): "PROFILE"
-        case (.profile, .vietnamese): "HỒ SƠ"
+        case (.camera, .english): "Camera"
+        case (.camera, .vietnamese): "Chụp"
+        case (.collection, .english): "Collection"
+        case (.collection, .vietnamese): "Bộ sưu tập"
+        case (.gallery, .english): "Gallery"
+        case (.gallery, .vietnamese): "Thư viện"
+        case (.profile, .english): "Profile"
+        case (.profile, .vietnamese): "Hồ sơ"
+        }
+    }
+
+    public static func collectionSectionTitle(_ section: CollectionSection, language: AppLanguage) -> String {
+        switch (section, language) {
+        case (.cameras, .english): "Cameras"
+        case (.cameras, .vietnamese): "Máy ảnh"
+        case (.film, .english): "Film"
+        case (.film, .vietnamese): "Phim"
+        case (.recipes, .english): "Recipes"
+        case (.recipes, .vietnamese): "Công thức"
         }
     }
 
     public static func galleryFilterTitle(_ filter: GalleryFilter, language: AppLanguage) -> String {
         switch (filter, language) {
-        case (.all, .english): "ALL"
-        case (.all, .vietnamese): "TẤT CẢ"
-        case (.favorites, .english): "FAVORITES"
-        case (.favorites, .vietnamese): "YÊU THÍCH"
-        case (.albums, .english): "ALBUMS"
-        case (.albums, .vietnamese): "ALBUM"
-        case (.filmRolls, .english): "FILM ROLLS"
-        case (.filmRolls, .vietnamese): "CUỘN PHIM"
+        case (.all, .english): "All"
+        case (.all, .vietnamese): "Tất cả"
+        case (.filmRolls, .english): "Rolls"
+        case (.filmRolls, .vietnamese): "Cuộn phim"
+        case (.byCamera, .english): "Camera"
+        case (.byCamera, .vietnamese): "Máy ảnh"
+        case (.byDate, .english): "Date"
+        case (.byDate, .vietnamese): "Ngày chụp"
+        case (.favorites, .english): "Favorites"
+        case (.favorites, .vietnamese): "Yêu thích"
+        case (.albums, .english): "Albums"
+        case (.albums, .vietnamese): "Album"
         }
     }
 

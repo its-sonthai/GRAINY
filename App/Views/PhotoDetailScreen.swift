@@ -165,12 +165,15 @@ struct PhotoDetailScreen: View {
                     Text(photo.cameraDisplayName)
                         .font(GrainyTypography.cameraPlate)
                         .tracking(1.1)
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                        .foregroundStyle(GrainyColors.warmWhite)
 
-                    Text("\(viewModel.currentIndex + 1) / \(viewModel.photos.count) · \(photo.aspectRatio.displayLabel)")
+                    let filmOrSim = photo.filmStockName ?? photo.simulationName ?? photo.recipeName
+                    Text([filmOrSim, photo.createdAt.formatted(date: .abbreviated, time: .omitted)]
+                        .compactMap { $0 }
+                        .joined(separator: " · "))
                         .font(GrainyTypography.instrumentSmall)
-                        .monospacedDigit()
                         .foregroundStyle(GrainyColors.etchedSilver)
+                        .lineLimit(1)
                 }
             }
 
@@ -337,10 +340,12 @@ private struct PhotoInfoSheet: View {
                         isDark: true
                     )
 
-                    infoBlock(title: "CAMERA & RECIPE", rows: [
-                        ("Camera Stock", photo.cameraDisplayName),
-                        ("Custom Recipe", photo.recipeName ?? "Camera Baseline"),
-                        ("Captured", photo.createdAt.formatted(date: .abbreviated, time: .shortened)),
+                    infoBlock(title: "CAMERA, FILM & RECIPE", rows: [
+                        ("Camera", photo.cameraDisplayName),
+                        ("Film Stock", photo.filmStockName ?? "Camera Native"),
+                        ("Film Simulation", photo.simulationName ?? "—"),
+                        ("Recipe", photo.recipeName ?? "Baseline"),
+                        ("Date", photo.createdAt.formatted(date: .abbreviated, time: .shortened)),
                         ("Resolution", "\(photo.pixelWidth) × \(photo.pixelHeight) px")
                     ])
 

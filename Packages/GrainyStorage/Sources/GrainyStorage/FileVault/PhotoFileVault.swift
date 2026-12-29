@@ -33,8 +33,10 @@ public final class PhotoFileVault: PhotoVaultServicing {
         recipe: CameraRecipe?,
         aspectRatio: AspectRatioPreset,
         saveOriginal: Bool,
-        filmRollID: UUID? = nil,
-        frameNumber: Int? = nil
+        filmRollID: UUID?,
+        frameNumber: Int?,
+        filmStock: FilmStock?,
+        simulationName: String?
     ) async throws -> CapturedPhoto {
         let photoID = UUID()
         let fileID = photoID.uuidString.lowercased()
@@ -81,6 +83,9 @@ public final class PhotoFileVault: PhotoVaultServicing {
                 isFavorite: false,
                 filmRollID: filmRollID,
                 frameNumber: frameNumber,
+                filmStockID: filmStock?.id,
+                filmStockName: filmStock?.name,
+                simulationName: simulationName,
                 exif: processedPayload.exif
             )
         }.value

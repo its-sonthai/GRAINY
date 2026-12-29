@@ -1,7 +1,8 @@
 import Foundation
 import SwiftUI
 
-/// Vernier-scale tactile slider for Exposure Bias (EV) and Camera Lab recipe parameters.
+/// Vernier-scale tactile slider for Exposure Bias (EV) and Fujifilm-inspired recipe parameters.
+/// Formats Kelvin, f-stops, multipliers, percentages, and signed steps cleanly like a real camera menu.
 /// Double-tap resets cleanly to the camera's calibrated default value.
 public struct MechanicalDialSlider: View {
     private let title: String
@@ -40,7 +41,7 @@ public struct MechanicalDialSlider: View {
             HStack {
                 Text(title.uppercased())
                     .font(GrainyTypography.sectionKicker)
-                    .tracking(1.1)
+                    .tracking(1.0)
                     .foregroundStyle(isDark ? GrainyColors.etchedSilver : GrainyColors.inkSecondary)
 
                 Spacer()
@@ -61,18 +62,18 @@ public struct MechanicalDialSlider: View {
                         ForEach(0..<tickCount, id: \.self) { index in
                             let isMajor = index % 4 == 0
                             Rectangle()
-                                .fill((isDark ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary).opacity(isMajor ? 0.45 : 0.18))
-                                .frame(width: 1, height: isMajor ? 14 : 8)
+                                .fill((isDark ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary).opacity(isMajor ? 0.42 : 0.16))
+                                .frame(width: 1, height: isMajor ? 13 : 7)
                             if index < tickCount - 1 {
                                 Spacer(minLength: 0)
                             }
                         }
                     }
 
-                    // Active tungsten index needle
+                    // Active amber vernier needle
                     Rectangle()
                         .fill(GrainyColors.meterAmber)
-                        .frame(width: 2, height: 22)
+                        .frame(width: 2, height: 21)
                         .offset(x: CGFloat(progress) * (width - 2))
                 }
                 .frame(maxHeight: .infinity)
@@ -100,7 +101,7 @@ public struct MechanicalDialSlider: View {
                     GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
                 }
             }
-            .frame(height: 28)
+            .frame(height: 26)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)
@@ -127,9 +128,44 @@ public struct MechanicalDialSlider: View {
         abs(value - defaultValue) < (step * 0.4)
     }
 
-    private var formattedValue: String {
-        let sign = value > 0.001 ? "+" : ""
-        let formatted = String(format: "%.1f", value)
+    /// Formats values naturally according to camera nomenclature (5600K, f/2.8, 1.10×, 32%, +1.5, 0).
+    public static func formatDisplayValue(
+        _ value: Double,
+        range: ClosedRange<Double>,
+        step: Double,
+        unitSuffix: String
+    ) -> String {
+        if unitSuffix == "K" {
+            return "\(Int(value.rounded()))K"
+        }
+        if unitSuffix == "f" {
+            return String(format: "f/%.1f", value)
+        }
+        if unitSuffix == "×" {
+            return String(format: "%.2f×", value)
+        }
+        if unitSuffix == "%" {
+            return "\(Int((value * 100).rounded()))%"
+        }
+        if range.lowerBound >= 0 && range.upperBound <= 1.0 && unitSuffix.isEmpty {
+            return "\(Int((value * 100).rounded()))%"
+        }
+        if abs(value) < (step * 0.25) {
+            return unitSuffix.isEmpty ? "0" : "0 \(unitSuffix)"
+        }
+        let sign = (range.lowerBound < 0 && value > 0) ? "+" : ""
+        let formatted: String
+        if step >= 1.0 {
+            formatted = "\(Int(value.rounded()))"
+        } else if step <= 0.02 {
+            formatted = String(format: "%.2f", value)
+        } else {
+            formatted = String(format: "%.1f", value)
+        }
         return unitSuffix.isEmpty ? "\(sign)\(formatted)" : "\(sign)\(formatted) \(unitSuffix)"
+    }
+
+    private var formattedValue: String {
+        Self.formatDisplayValue(value, range: range, step: step, unitSuffix: unitSuffix)
     }
 }

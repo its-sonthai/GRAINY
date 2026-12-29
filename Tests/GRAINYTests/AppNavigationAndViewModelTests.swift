@@ -4,12 +4,13 @@ import GrainyCamera
 import GrainyCameraCatalog
 import GrainyCore
 import GrainyStorage
+import GrainyUI
 import XCTest
 
 final class AppNavigationAndViewModelTests: XCTestCase {
 
     @MainActor
-    func testAppStartsCameraFirstAndDeepLinksFromExplore() {
+    func testAppStartsCameraFirstAndDeepLinksThroughFourMinimalTabs() {
         let suiteName = "com.grainycamera.app.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -19,17 +20,27 @@ final class AppNavigationAndViewModelTests: XCTestCase {
             settingsStore: AppSettingsStore(userDefaults: defaults)
         )
 
+        XCTAssertEqual(RootTab.allCases.count, 4)
         XCTAssertEqual(container.router.selectedTab, .camera)
         XCTAssertEqual(container.cameraViewModel.activeCamera.id, LaunchCameraID.milkAndCream)
 
         container.router.openCameras()
-        XCTAssertEqual(container.router.selectedTab, .cameras)
+        XCTAssertEqual(container.router.selectedTab, .collection)
+        XCTAssertEqual(container.router.selectedCollectionSection, .cameras)
 
         container.router.openFilm()
-        XCTAssertEqual(container.router.selectedTab, .film)
+        XCTAssertEqual(container.router.selectedTab, .collection)
+        XCTAssertEqual(container.router.selectedCollectionSection, .film)
 
         container.router.openExplore()
-        XCTAssertEqual(container.router.selectedTab, .film)
+        XCTAssertEqual(container.router.selectedTab, .collection)
+        XCTAssertEqual(container.router.selectedCollectionSection, .recipes)
+
+        container.router.openGallery()
+        XCTAssertEqual(container.router.selectedTab, .gallery)
+
+        container.router.openProfile()
+        XCTAssertEqual(container.router.selectedTab, .profile)
 
         container.activateCameraInViewfinder(BuiltInCameraProfiles.ccdFlash)
         XCTAssertEqual(container.router.selectedTab, .camera)
@@ -96,5 +107,42 @@ final class AppNavigationAndViewModelTests: XCTestCase {
         vm.selectCamera(lockedProfile)
         XCTAssertNotEqual(vm.activeCamera.id, lockedProfile.id)
         XCTAssertNotNil(vm.statusNotice)
+    }
+
+    func testMechanicalDialSliderFormatsCameraNativeUnits() {
+        XCTAssertEqual(
+            MechanicalDialSlider.formatDisplayValue(5600, range: 2500...10000, step: 100, unitSuffix: "K"),
+            "5600K"
+        )
+        XCTAssertEqual(
+            MechanicalDialSlider.formatDisplayValue(2.8, range: 1.4...11.0, step: 0.2, unitSuffix: "f"),
+            "f/2.8"
+        )
+        XCTAssertEqual(
+            MechanicalDialSlider.formatDisplayValue(1.15, range: 0.5...1.6, step: 0.05, unitSuffix: "×"),
+            "1.15×"
+        )
+        XCTAssertEqual(
+            MechanicalDialSlider.formatDisplayValue(0.32, range: 0.0...1.0, step: 0.02, unitSuffix: ""),
+            "32%"
+        )
+        XCTAssertEqual(
+            MechanicalDialSlider.formatDisplayValue(1.5, range: -2.0...4.0, step: 0.5, unitSuffix: ""),
+            "+1.5"
+        )
+        XCTAssertEqual(
+            MechanicalDialSlider.formatDisplayValue(0.0, range: -2.0...2.0, step: 0.1, unitSuffix: "EV"),
+            "0 EV"
+        )
+    }
+
+    func testFilmBrandFilterMatchesAllExpectedBrands() {
+        let stocks = BuiltInFilmStocks.allStocks
+        XCTAssertEqual(stocks.filter { FilmBrandFilter.all.matches($0) }.count, 19)
+        XCTAssertGreaterThanOrEqual(stocks.filter { FilmBrandFilter.kodak.matches($0) }.count, 5)
+        XCTAssertGreaterThanOrEqual(stocks.filter { FilmBrandFilter.fujifilm.matches($0) }.count, 5)
+        XCTAssertEqual(stocks.filter { FilmBrandFilter.cinestill.matches($0) }.count, 1)
+        XCTAssertEqual(stocks.filter { FilmBrandFilter.ilford.matches($0) }.count, 2)
+        XCTAssertEqual(stocks.filter { FilmBrandFilter.experimental.matches($0) }.count, 6)
     }
 }

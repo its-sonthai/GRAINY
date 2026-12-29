@@ -222,4 +222,36 @@ final class Phase11VintageAndRecipeUpgradeTests: XCTestCase {
 
         XCTAssertGreaterThan(gMetrics.warmthIndex, cMetrics.warmthIndex + 0.05)
     }
+
+    func testPhotoVaultPersistsFilmStockAndSimulationMetadata() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GrainyVaultMetaTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let vault = PhotoFileVault(baseDirectory: tempDir)
+        let payload = CapturedPhotoPayload(
+            data: Data([0xFF, 0xD8, 0xFF, 0xD9]),
+            fileExtension: "jpg",
+            pixelWidth: 800,
+            pixelHeight: 600,
+            exif: PhotoEXIFSummary(focalLengthMM: 35, iso: 400)
+        )
+
+        let saved = try await vault.persistCapture(
+            originalPayload: payload,
+            processedPayload: payload,
+            camera: BuiltInCameraProfiles.classicSLR,
+            recipe: nil,
+            aspectRatio: .threeByTwo,
+            saveOriginal: false,
+            filmRollID: nil,
+            frameNumber: nil,
+            filmStock: BuiltInFilmStocks.portra400,
+            simulationName: FilmSimulationType.classicChrome.displayName
+        )
+
+        XCTAssertEqual(saved.filmStockID, BuiltInFilmStockID.portra400)
+        XCTAssertEqual(saved.filmStockName, "Kodak Portra 400")
+        XCTAssertEqual(saved.simulationName, "Classic Chrome")
+    }
 }

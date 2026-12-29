@@ -34,19 +34,23 @@ public final class CalibrationViewModel {
         let scene = selectedScene
         let cameras = launchCameras
 
-        let original = await renderer.renderOriginalPreview(scene: scene)
-        var renderedMap: [String: Data] = [:]
+        if let original = await renderer.renderOriginalPreview(scene: scene) {
+            guard selectedScene == scene else { return }
+            originalImageData = original
+        }
+
         for camera in cameras {
+            guard selectedScene == scene else { return }
+            if simulatedImagesByCameraID[camera.id] != nil { continue }
             if let data = await renderer.renderSimulatedPreview(profile: camera, scene: scene) {
-                renderedMap[camera.id] = data
+                guard selectedScene == scene else { return }
+                simulatedImagesByCameraID[camera.id] = data
             }
         }
 
-        // Guard against stale async completion if user switched scenes mid-render
-        guard selectedScene == scene else { return }
-        originalImageData = original
-        simulatedImagesByCameraID = renderedMap
-        isRendering = false
+        if selectedScene == scene {
+            isRendering = false
+        }
     }
 
     public func loadPreviewIfNeeded(for profile: CameraProfile, scene: CalibrationSceneKind? = nil) async {
@@ -111,6 +115,7 @@ public final class CalibrationViewModel {
     public func selectScene(_ scene: CalibrationSceneKind) {
         guard selectedScene != scene else { return }
         selectedScene = scene
+        simulatedImagesByCameraID.removeAll()
         filmStockImagesByID.removeAll()
         simulationImagesByType.removeAll()
         recipeImagesByID.removeAll()

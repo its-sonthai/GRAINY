@@ -3,10 +3,10 @@ import GrainyCore
 import Observation
 
 public enum LabParameterGroup: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case tone = "SIM & TONE"
-    case color = "COLOR & WB"
-    case texture = "GRAIN & DETAIL"
-    case optics = "OPTICS"
+    case film = "FILM"
+    case color = "COLOR"
+    case tone = "TONE"
+    case image = "IMAGE"
 
     public var id: String { rawValue }
 }
@@ -40,7 +40,7 @@ public final class CameraLabViewModel {
     public private(set) var savedRecipes: [CameraRecipe] = []
     public private(set) var subscriptionState: SubscriptionState = .free
 
-    public var selectedGroup: LabParameterGroup = .tone
+    public var selectedGroup: LabParameterGroup = .film
     public var previewScene: CalibrationSceneKind = .goldenHour
     public var isSplitCompareActive: Bool = false
 

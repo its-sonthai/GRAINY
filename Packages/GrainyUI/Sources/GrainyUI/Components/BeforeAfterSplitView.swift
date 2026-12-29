@@ -7,7 +7,7 @@ import UIKit
 #endif
 
 /// Interactive photograph viewer supporting press-and-hold Original peek,
-/// tactile split-curtain Before/After comparison, and smooth pinch / double-tap zoom.
+/// aspect-aligned split-curtain Before/After comparison, and smooth pinch / double-tap zoom.
 public struct BeforeAfterSplitView: View {
     private let processedImageData: Data?
     private let originalImageData: Data?
@@ -25,6 +25,7 @@ public struct BeforeAfterSplitView: View {
     #if canImport(UIKit)
     @State private var decodedProcessed: UIImage? = nil
     @State private var decodedOriginal: UIImage? = nil
+    @State private var alignedOriginal: UIImage? = nil
     #endif
 
     public init(
@@ -47,15 +48,15 @@ public struct BeforeAfterSplitView: View {
             let hasOriginal = originalImageData != nil
 
             ZStack {
-                GrainyColors.charcoalPrimary
+                GrainyColors.warmBlack
 
                 if isSplitModeActive, hasOriginal {
                     // Base: Simulated photograph
-                    photoLayer(isOriginal: false)
+                    photoLayer(isOriginal: false, useAlignedOriginal: true)
                         .frame(width: size.width, height: size.height)
 
-                    // Left clipped curtain: Untouched Original photograph
-                    photoLayer(isOriginal: true)
+                    // Left clipped curtain: Aspect-aligned Untouched Original photograph
+                    photoLayer(isOriginal: true, useAlignedOriginal: true)
                         .frame(width: size.width, height: size.height)
                         .clipShape(HorizontalSplitClipShape(fraction: splitFraction))
 
@@ -75,7 +76,7 @@ public struct BeforeAfterSplitView: View {
                     }
                     .allowsHitTesting(false)
                 } else {
-                    photoLayer(isOriginal: isPeekingOriginal && hasOriginal)
+                    photoLayer(isOriginal: isPeekingOriginal && hasOriginal, useAlignedOriginal: true)
                         .frame(width: size.width, height: size.height)
                         .scaleEffect(zoomScale)
                         .offset(panOffset)
@@ -171,17 +172,56 @@ public struct BeforeAfterSplitView: View {
             #if canImport(UIKit)
             let data = processedImageData
             decodedProcessed = await Self.decodeDisplayImage(from: data, maxPixelSize: 2048)
+            recomputeAlignedOriginal()
             #endif
         }
         .task(id: originalImageData) {
             #if canImport(UIKit)
             let data = originalImageData
             decodedOriginal = await Self.decodeDisplayImage(from: data, maxPixelSize: 2048)
+            recomputeAlignedOriginal()
             #endif
         }
     }
 
     #if canImport(UIKit)
+    private func recomputeAlignedOriginal() {
+        guard let original = decodedOriginal else {
+            alignedOriginal = nil
+            return
+        }
+        guard let processed = decodedProcessed,
+              processed.size.height > 0,
+              original.size.height > 0 else {
+            alignedOriginal = original
+            return
+        }
+
+        let targetAspect = processed.size.width / processed.size.height
+        let origAspect = original.size.width / original.size.height
+        guard abs(targetAspect - origAspect) > 0.015, let cg = original.cgImage else {
+            alignedOriginal = original
+            return
+        }
+
+        let w = CGFloat(cg.width)
+        let h = CGFloat(cg.height)
+        let cropRect: CGRect
+        if origAspect > targetAspect {
+            let newW = h * targetAspect
+            cropRect = CGRect(x: (w - newW) * 0.5, y: 0, width: newW, height: h).integral
+        } else {
+            let newH = w / targetAspect
+            cropRect = CGRect(x: 0, y: (h - newH) * 0.5, width: w, height: newH).integral
+        }
+
+        if let cropped = cg.cropping(to: cropRect) {
+            alignedOriginal = UIImage(cgImage: cropped, scale: original.scale, orientation: .up)
+        } else {
+            alignedOriginal = original
+        }
+    }
+
     /// Downsamples 12MP-48MP captures off the main thread to a crisp 2048px GPU display texture
     /// so pinch-to-zoom and split-curtain drags stay locked at 60/120fps without altering export files.
     nonisolated private static func decodeDisplayImage(from data: Data?, maxPixelSize: Int) async -> UIImage? {
@@ -205,9 +245,9 @@ public struct BeforeAfterSplitView: View {
     #endif
 
     @ViewBuilder
-    private func photoLayer(isOriginal: Bool) -> some View {
+    private func photoLayer(isOriginal: Bool, useAlignedOriginal: Bool) -> some View {
         #if canImport(UIKit)
-        let image = isOriginal ? decodedOriginal : decodedProcessed
+        let image = isOriginal ? (useAlignedOriginal ? (alignedOriginal ?? decodedOriginal) : decodedOriginal) : decodedProcessed
         if let image {
             Image(uiImage: image)
                 .resizable()
@@ -226,12 +266,12 @@ public struct BeforeAfterSplitView: View {
 
         return ZStack {
             Rectangle()
-                .fill(GrainyColors.ivoryPrimary.opacity(0.92))
+                .fill(GrainyColors.warmWhite.opacity(0.92))
                 .frame(width: 1.5, height: height)
-                .shadow(color: GrainyColors.charcoalPrimary.opacity(0.7), radius: 3)
+                .shadow(color: Color.black.opacity(0.7), radius: 3)
 
             Circle()
-                .fill(GrainyColors.charcoalElevated)
+                .fill(GrainyColors.darkGraphite)
                 .frame(width: 34, height: 34)
                 .overlay(
                     Circle()
@@ -240,7 +280,7 @@ public struct BeforeAfterSplitView: View {
                 .overlay(
                     Image(systemName: "arrow.left.and.right")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(GrainyColors.ivoryPrimary)
+                        .foregroundStyle(GrainyColors.warmWhite)
                 )
         }
         .position(x: dividerX, y: height * 0.5)
@@ -269,15 +309,11 @@ public struct BeforeAfterSplitView: View {
         Text(text)
             .font(GrainyTypography.instrumentSmall)
             .tracking(1.1)
-            .foregroundStyle(GrainyColors.ivoryPrimary)
-            .padding(.horizontal, 9)
+            .foregroundStyle(GrainyColors.warmWhite)
+            .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(GrainyColors.charcoalPrimary.opacity(0.75))
-            .overlay(
-                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                    .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+            .background(Color.black.opacity(0.66))
+            .clipShape(Capsule())
     }
 }
 

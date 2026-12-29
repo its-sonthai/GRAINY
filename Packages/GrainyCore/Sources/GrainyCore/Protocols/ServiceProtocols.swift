@@ -188,7 +188,9 @@ public protocol PhotoVaultServicing: Sendable {
         aspectRatio: AspectRatioPreset,
         saveOriginal: Bool,
         filmRollID: UUID?,
-        frameNumber: Int?
+        frameNumber: Int?,
+        filmStock: FilmStock?,
+        simulationName: String?
     ) async throws -> CapturedPhoto
 
     func fileURL(for relativePath: String) -> URL
@@ -210,7 +212,9 @@ public extension PhotoVaultServicing {
         camera: CameraProfile,
         recipe: CameraRecipe?,
         aspectRatio: AspectRatioPreset,
-        saveOriginal: Bool
+        saveOriginal: Bool,
+        filmRollID: UUID? = nil,
+        frameNumber: Int? = nil
     ) async throws -> CapturedPhoto {
         try await persistCapture(
             originalPayload: originalPayload,
@@ -219,8 +223,10 @@ public extension PhotoVaultServicing {
             recipe: recipe,
             aspectRatio: aspectRatio,
             saveOriginal: saveOriginal,
-            filmRollID: nil,
-            frameNumber: nil
+            filmRollID: filmRollID,
+            frameNumber: frameNumber,
+            filmStock: nil,
+            simulationName: nil
         )
     }
 }

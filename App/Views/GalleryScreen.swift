@@ -5,8 +5,10 @@ import GrainyUI
 import SwiftData
 import SwiftUI
 
-/// Editorial photo archive wired to SwiftData entities, PhotoFileVault thumbnails,
-/// full-screen Before/After viewer, favorites, album organization, and vault telemetry.
+/// Personal analog photography collection:
+/// - Edge-to-edge tight photo grid with zero visual clutter
+/// - Optional 35mm Contact Sheet negative-strip mode
+/// - Film Roll, Camera-based, Date-based, Favorites, and Album organization.
 struct GalleryScreen: View {
     @Bindable var viewModel: GalleryViewModel
     let filmRollViewModel: FilmRollViewModel
@@ -42,35 +44,50 @@ struct GalleryScreen: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: GrainySpacing.lg) {
-                    EditorialSectionHeader(
-                        kicker: L10n.t("DARKROOM ARCHIVE", vi: "KHO ẢNH BUỒNG TỐI", language: language),
-                        title: L10n.t("Gallery", vi: "Thư viện", language: language),
-                        trailingLabel: L10n.t("\(photoEntities.count) FRAMES", vi: "\(photoEntities.count) TẤM", language: language),
-                        isDark: true
-                    )
+            VStack(spacing: 0) {
+                minimalGalleryHeader
+                filterStrip
 
-                    filterStrip
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        if viewModel.selectedFilter == .filmRolls {
+                            filmRollsSection
+                                .padding(.horizontal, 18)
+                                .padding(.top, 14)
+                        } else if viewModel.selectedFilter == .albums {
+                            albumsSection
+                                .padding(.horizontal, 18)
+                                .padding(.top, 14)
+                        } else if filteredPhotos.isEmpty {
+                            emptyArchiveCard
+                                .padding(.horizontal, 18)
+                                .padding(.top, 24)
+                        } else if viewModel.selectedFilter == .byCamera {
+                            groupedByCameraSection(photos: filteredPhotos)
+                                .padding(.top, 10)
+                        } else if viewModel.selectedFilter == .byDate {
+                            groupedByDateSection(photos: filteredPhotos)
+                                .padding(.top, 10)
+                        } else if viewModel.isContactSheetMode {
+                            contactSheetStrip(photos: filteredPhotos)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 10)
+                        } else {
+                            edgeToEdgePhotoGrid(photos: filteredPhotos)
+                                .padding(.top, 4)
+                        }
 
-                    if viewModel.selectedFilter == .filmRolls {
-                        filmRollsSection
-                    } else if viewModel.selectedFilter == .albums {
-                        albumsSection
-                    } else if filteredPhotos.isEmpty {
-                        emptyArchiveCard
-                    } else {
-                        photoGrid(photos: filteredPhotos)
-                    }
-
-                    if let summary = viewModel.storageSummary, summary.totalBytes > 0 {
-                        storageFooter(summary)
+                        if let summary = viewModel.storageSummary, summary.totalBytes > 0 {
+                            storageFooter(summary)
+                                .padding(.horizontal, 18)
+                                .padding(.bottom, 24)
+                        }
                     }
                 }
-                .padding(GrainySpacing.lg)
             }
-            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+            .background(GrainyColors.warmBlack.ignoresSafeArea())
             .preferredColorScheme(.dark)
+            .toolbar(.hidden, for: .navigationBar)
             .task {
                 await viewModel.refreshStorageSummary()
             }
@@ -129,6 +146,52 @@ struct GalleryScreen: View {
         }
     }
 
+    // MARK: - Minimal Gallery Header & Contact Sheet Switcher
+
+    private var minimalGalleryHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.t("Gallery", vi: "Thư viện", language: language))
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundStyle(GrainyColors.warmWhite)
+
+                Text(L10n.t("\(photoEntities.count) FRAMES", vi: "\(photoEntities.count) TẤM", language: language))
+                    .font(GrainyTypography.instrumentSmall)
+                    .monospacedDigit()
+                    .foregroundStyle(GrainyColors.mutedSilver)
+            }
+
+            Spacer()
+
+            // Optional 35mm Contact Sheet toggle
+            if viewModel.selectedFilter == .all || viewModel.selectedFilter == .favorites {
+                Button {
+                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.isContactSheetMode.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: viewModel.isContactSheetMode ? "square.grid.3x3" : "film")
+                            .font(.system(size: 12, weight: .regular))
+                        Text(viewModel.isContactSheetMode ? "GRID" : "CONTACT SHEET")
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .tracking(0.6)
+                    }
+                    .foregroundStyle(viewModel.isContactSheetMode ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(GrainyColors.darkGraphite)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+
     private var filterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -136,62 +199,57 @@ struct GalleryScreen: View {
                     let isSelected = viewModel.selectedFilter == filter
                     Button {
                         GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                        viewModel.selectedFilter = filter
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            viewModel.selectedFilter = filter
+                        }
                     } label: {
                         Text(L10n.galleryFilterTitle(filter, language: language))
-                            .font(GrainyTypography.instrumentSmall)
-                            .tracking(0.9)
-                            .foregroundStyle(isSelected ? GrainyColors.charcoalPrimary : GrainyColors.etchedSilver)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.charcoalElevated)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                                    .strokeBorder(isSelected ? GrainyColors.meterAmber : GrainyColors.hairlineDark, lineWidth: 0.75)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? GrainyColors.warmBlack : GrainyColors.etchedSilver)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 6)
+                            .background(isSelected ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                            .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 10)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
         }
     }
 
-    private func photoGrid(photos: [CapturedPhoto]) -> some View {
+    // MARK: - Edge-to-Edge Photographic Grid
+
+    private func edgeToEdgePhotoGrid(photos: [CapturedPhoto]) -> some View {
         let columns = [
-            GridItem(.flexible(), spacing: 4),
-            GridItem(.flexible(), spacing: 4),
-            GridItem(.flexible(), spacing: 4)
+            GridItem(.flexible(), spacing: 2),
+            GridItem(.flexible(), spacing: 2),
+            GridItem(.flexible(), spacing: 2)
         ]
 
-        return LazyVGrid(columns: columns, spacing: 4) {
+        return LazyVGrid(columns: columns, spacing: 2) {
             ForEach(photos) { photo in
                 Button {
                     openViewer(photos: photos, initialPhotoID: photo.id)
                 } label: {
                     VaultThumbnailView(
                         relativePath: photo.thumbnailRelativePath,
-                        fallbackLabel: photo.cameraDisplayName,
+                        fallbackLabel: "",
                         photoVault: photoVault
                     )
-                    .aspectRatio(CGFloat(photo.aspectRatio.portraitRatio), contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-                    .overlay(alignment: .bottomLeading) {
-                        Text(photo.cameraDisplayName)
-                            .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(GrainyColors.ivoryPrimary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 3)
-                            .background(GrainyColors.charcoalPrimary.opacity(0.62))
-                            .clipShape(RoundedRectangle(cornerRadius: 2))
-                            .padding(4)
-                    }
+                    .aspectRatio(1.0, contentMode: .fill)
+                    .clipped()
                     .overlay(alignment: .topTrailing) {
                         if photo.isFavorite {
                             Image(systemName: "heart.fill")
                                 .font(.system(size: 10))
-                                .foregroundStyle(GrainyColors.meterAmber)
-                                .padding(5)
+                                .foregroundStyle(GrainyColors.warmWhite)
+                                .shadow(color: Color.black.opacity(0.6), radius: 2)
+                                .padding(6)
                         }
                     }
                 }
@@ -213,107 +271,230 @@ struct GalleryScreen: View {
         }
     }
 
-    private var albumsSection: some View {
-        VStack(alignment: .leading, spacing: GrainySpacing.md) {
+    // MARK: - 35mm Film Negative Contact Sheet Mode
+
+    private func contactSheetStrip(photos: [CapturedPhoto]) -> some View {
+        let columns = [
+            GridItem(.flexible(), spacing: 10),
+            GridItem(.flexible(), spacing: 10)
+        ]
+
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("CURATED ALBUMS")
-                    .font(GrainyTypography.sectionKicker)
-                    .tracking(1.2)
-                    .foregroundStyle(GrainyColors.etchedSilver)
-
+                Text("GRAINY SAFETY FILM 5063")
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .tracking(1.6)
+                    .foregroundStyle(GrainyColors.meterAmber.opacity(0.85))
                 Spacer()
+                Text("\(photos.count) EXP")
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(GrainyColors.meterAmber.opacity(0.85))
+            }
+            .padding(.horizontal, 8)
 
-                Button {
-                    viewModel.isCreateAlbumPresented = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus")
-                        Text("NEW ALBUM")
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+                    Button {
+                        openViewer(photos: photos, initialPhotoID: photo.id)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            // Top 35mm sprocket holes row
+                            HStack(spacing: 6) {
+                                ForEach(0..<5, id: \.self) { _ in
+                                    RoundedRectangle(cornerRadius: 1)
+                                        .fill(GrainyColors.warmBlack)
+                                        .frame(width: 10, height: 6)
+                                }
+                                Spacer()
+                                Text(String(format: "%02dA", index + 1))
+                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(GrainyColors.meterAmber)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.top, 6)
+
+                            VaultThumbnailView(
+                                relativePath: photo.thumbnailRelativePath,
+                                fallbackLabel: photo.cameraDisplayName,
+                                photoVault: photoVault
+                            )
+                            .aspectRatio(CGFloat(photo.aspectRatio.portraitRatio), contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+                            .padding(.horizontal, 6)
+
+                            HStack {
+                                Text(photo.filmStockName ?? photo.simulationName ?? photo.cameraDisplayName)
+                                    .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(GrainyColors.cream.opacity(0.75))
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(photo.createdAt.formatted(.dateTime.month(.twoDigits).day(.twoDigits)))
+                                    .font(.system(size: 8.5, design: .monospaced))
+                                    .foregroundStyle(GrainyColors.mutedSilver)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.bottom, 7)
+                        }
+                        .background(Color(red: 0.08, green: 0.075, blue: 0.07))
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
                     }
-                    .font(GrainyTypography.instrumentSmall)
-                    .tracking(0.8)
-                    .foregroundStyle(GrainyColors.charcoalPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(GrainyColors.ivoryPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: - Grouped By Camera
+
+    private func groupedByCameraSection(photos: [CapturedPhoto]) -> some View {
+        let grouped = Dictionary(grouping: photos, by: \.cameraID)
+        let sortedCameraIDs = grouped.keys.sorted { lhs, rhs in
+            let lDate = grouped[lhs]?.first?.createdAt ?? .distantPast
+            let rDate = grouped[rhs]?.first?.createdAt ?? .distantPast
+            return lDate > rDate
+        }
+
+        return VStack(alignment: .leading, spacing: 24) {
+            ForEach(sortedCameraIDs, id: \.self) { cameraID in
+                if let camPhotos = grouped[cameraID], let first = camPhotos.first {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            if let profile = viewModel.cameraProfile(for: cameraID) {
+                                CameraBodyIllustrationView(
+                                    style: profile.experience.bodyStyle,
+                                    accentHex: profile.experience.accentHex,
+                                    focalLengthMM: profile.experience.focalLengthHintMM,
+                                    badgeCode: profile.experience.filmStockCode,
+                                    compact: true
+                                )
+                                .frame(width: 44, height: 32)
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(first.cameraDisplayName)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(GrainyColors.warmWhite)
+                                Text("\(camPhotos.count) FRAMES")
+                                    .font(GrainyTypography.instrumentSmall)
+                                    .foregroundStyle(GrainyColors.mutedSilver)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+
+                        edgeToEdgePhotoGrid(photos: camPhotos)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Grouped By Shooting Date
+
+    private func groupedByDateSection(photos: [CapturedPhoto]) -> some View {
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: photos) { photo in
+            calendar.startOfDay(for: photo.createdAt)
+        }
+        let sortedDays = grouped.keys.sorted(by: >)
+
+        return VStack(alignment: .leading, spacing: 22) {
+            ForEach(sortedDays, id: \.self) { day in
+                if let dayPhotos = grouped[day] {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(day.formatted(date: .abbreviated, time: .omitted))
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(GrainyColors.warmWhite)
+                            Spacer()
+                            Text("\(dayPhotos.count)")
+                                .font(GrainyTypography.instrumentSmall)
+                                .foregroundStyle(GrainyColors.mutedSilver)
+                        }
+                        .padding(.horizontal, 16)
+
+                        edgeToEdgePhotoGrid(photos: dayPhotos)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Film Rolls & Albums
+
+    private var filmRollsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("FILM ROLLS (\(rollEntities.count))")
+                    .font(GrainyTypography.sectionKicker)
+                    .tracking(1.1)
+                    .foregroundStyle(GrainyColors.etchedSilver)
+                Spacer()
+                Button {
+                    isLoadRollSheetPresented = true
+                } label: {
+                    Text("+ LOAD ROLL")
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.warmBlack)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(GrainyColors.warmWhite)
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
 
-            if albumEntities.isEmpty {
+            if rollEntities.isEmpty {
                 emptyStateBlock(
-                    kicker: "ALBUMS",
-                    headline: "No Albums Created Yet",
-                    detail: "Create albums to organize trips, portraits, and favorite camera stocks without duplicating image files."
+                    kicker: "35MM FILM ROLLS",
+                    headline: "No Film Rolls Loaded",
+                    detail: "Load a 12, 24, or 36-exposure roll, shoot through to the last frame, and develop a full 35mm contact sheet."
                 )
             } else {
-                ForEach(albumEntities, id: \.id) { entity in
-                    let album = entity.toDomain()
-                    let albumPhotos = viewModel.photos(in: album, from: allPhotos)
-
-                    NavigationLink {
-                        AlbumDetailScreen(
-                            album: album,
-                            photos: albumPhotos,
-                            photoVault: photoVault,
-                            onSelectPhoto: { photoID in
-                                openViewer(photos: albumPhotos, initialPhotoID: photoID)
-                            }
-                        )
-                    } label: {
-                        HStack(spacing: 12) {
-                            ZStack {
-                                GrainyColors.anodizedMetal
-                                if let cover = albumPhotos.first {
-                                    VaultThumbnailView(
-                                        relativePath: cover.thumbnailRelativePath,
-                                        fallbackLabel: "",
-                                        photoVault: photoVault
-                                    )
-                                } else {
-                                    Image(systemName: "photo.on.rectangle")
+                VStack(spacing: 0) {
+                    ForEach(Array(rollEntities.enumerated()), id: \.element.id) { idx, entity in
+                        let roll = entity.toDomain()
+                        NavigationLink {
+                            FilmRollDetailScreen(
+                                viewModel: filmRollViewModel,
+                                initialRoll: roll,
+                                photoVault: photoVault,
+                                hapticsEnabled: hapticsEnabled,
+                                onReturnToCamera: onOpenCamera,
+                                onOpenPhoto: { rollPhotos, selectedID in
+                                    openViewer(photos: rollPhotos, initialPhotoID: selectedID)
+                                }
+                            )
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(roll.title)
+                                        .font(GrainyTypography.uiTitle)
+                                        .foregroundStyle(GrainyColors.warmWhite)
+                                    Text("\(roll.cameraDisplayName)\(roll.filmStockName.map { " · \($0)" } ?? "") · \(rollStatusLabel(roll))")
+                                        .font(GrainyTypography.uiCaption)
                                         .foregroundStyle(GrainyColors.etchedSilver)
                                 }
+                                Spacer()
+                                FilmCounterBadge(
+                                    captured: roll.capturedCount,
+                                    capacity: roll.capacity.rawValue,
+                                    isBlindMode: roll.isBlindMode
+                                )
                             }
-                            .frame(width: 54, height: 54)
-                            .clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(album.title)
-                                    .font(GrainyTypography.uiTitle)
-                                    .foregroundStyle(GrainyColors.ivoryPrimary)
-                                Text("\(albumPhotos.count) PHOTOGRAPHS")
-                                    .font(GrainyTypography.instrumentSmall)
-                                    .foregroundStyle(GrainyColors.etchedSilver)
+                            .padding(.vertical, 14)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                filmRollViewModel.deleteRoll(roll)
+                            } label: {
+                                Label("Delete Film Roll", systemImage: "trash")
                             }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(GrainyColors.etchedSilver)
                         }
-                        .padding(12)
-                        .background(GrainyColors.charcoalElevated)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button {
-                            viewModel.beginRenaming(album)
-                        } label: {
-                            Label("Rename Album", systemImage: "pencil")
-                        }
-                        Button(role: .destructive) {
-                            viewModel.deleteAlbum(album)
-                        } label: {
-                            Label("Delete Album", systemImage: "trash")
+
+                        if idx < rollEntities.count - 1 {
+                            Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
                         }
                     }
                 }
@@ -321,85 +502,101 @@ struct GalleryScreen: View {
         }
     }
 
-    private var filmRollsSection: some View {
-        VStack(alignment: .leading, spacing: GrainySpacing.md) {
+    private var albumsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("VIRTUAL FILM ROLLS (\(rollEntities.count))")
+                Text("ALBUMS")
                     .font(GrainyTypography.sectionKicker)
-                    .tracking(1.2)
+                    .tracking(1.1)
                     .foregroundStyle(GrainyColors.etchedSilver)
-
                 Spacer()
-
                 Button {
-                    isLoadRollSheetPresented = true
+                    viewModel.isCreateAlbumPresented = true
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus")
-                        Text("LOAD ROLL")
-                    }
-                    .font(GrainyTypography.instrumentSmall)
-                    .tracking(0.8)
-                    .foregroundStyle(GrainyColors.charcoalPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(GrainyColors.ivoryPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                    Text("+ NEW ALBUM")
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.warmBlack)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(GrainyColors.warmWhite)
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
 
-            if rollEntities.isEmpty {
+            if albumEntities.isEmpty {
                 emptyStateBlock(
-                    kicker: "ANALOG FILM ROLLS",
-                    headline: "No Film Rolls Loaded",
-                    detail: "Load 12, 24, or 36 exposures with a chosen camera stock, track remaining frames, generate a 35mm contact sheet, and export the complete roll."
+                    kicker: "COLLECTIONS",
+                    headline: "No Albums Yet",
+                    detail: "Curate personal series and trips without duplicating image files."
                 )
             } else {
-                ForEach(rollEntities, id: \.id) { entity in
-                    let roll = entity.toDomain()
-                    NavigationLink {
-                        FilmRollDetailScreen(
-                            viewModel: filmRollViewModel,
-                            initialRoll: roll,
-                            photoVault: photoVault,
-                            hapticsEnabled: hapticsEnabled,
-                            onReturnToCamera: onOpenCamera,
-                            onOpenPhoto: { rollPhotos, selectedID in
-                                openViewer(photos: rollPhotos, initialPhotoID: selectedID)
-                            }
-                        )
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(roll.title)
-                                    .font(GrainyTypography.uiTitle)
-                                    .foregroundStyle(GrainyColors.ivoryPrimary)
-                                Text("\(roll.cameraDisplayName)\(roll.filmStockName.map { " · \($0)" } ?? "") · \(rollStatusLabel(roll))")
-                                    .font(GrainyTypography.uiCaption)
-                                    .foregroundStyle(GrainyColors.etchedSilver)
-                            }
-                            Spacer()
-                            FilmCounterBadge(
-                                captured: roll.capturedCount,
-                                capacity: roll.capacity.rawValue,
-                                isBlindMode: roll.isBlindMode
+                VStack(spacing: 0) {
+                    ForEach(Array(albumEntities.enumerated()), id: \.element.id) { idx, entity in
+                        let album = entity.toDomain()
+                        let albumPhotos = viewModel.photos(in: album, from: allPhotos)
+
+                        NavigationLink {
+                            AlbumDetailScreen(
+                                album: album,
+                                photos: albumPhotos,
+                                photoVault: photoVault,
+                                onSelectPhoto: { photoID in
+                                    openViewer(photos: albumPhotos, initialPhotoID: photoID)
+                                }
                             )
-                        }
-                        .padding(GrainySpacing.md)
-                        .background(GrainyColors.charcoalElevated)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            filmRollViewModel.deleteRoll(roll)
                         } label: {
-                            Label("Delete Film Roll", systemImage: "trash")
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    GrainyColors.darkGraphite
+                                    if let cover = albumPhotos.first {
+                                        VaultThumbnailView(
+                                            relativePath: cover.thumbnailRelativePath,
+                                            fallbackLabel: "",
+                                            photoVault: photoVault
+                                        )
+                                    } else {
+                                        Image(systemName: "photo")
+                                            .foregroundStyle(GrainyColors.mutedSilver)
+                                    }
+                                }
+                                .frame(width: 52, height: 52)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(album.title)
+                                        .font(GrainyTypography.uiTitle)
+                                        .foregroundStyle(GrainyColors.warmWhite)
+                                    Text("\(albumPhotos.count) FRAMES")
+                                        .font(GrainyTypography.instrumentSmall)
+                                        .foregroundStyle(GrainyColors.mutedSilver)
+                                }
+
+                                Spacer()
+
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(GrainyColors.mutedSilver)
+                            }
+                            .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button {
+                                viewModel.beginRenaming(album)
+                            } label: {
+                                Label("Rename Album", systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
+                                viewModel.deleteAlbum(album)
+                            } label: {
+                                Label("Delete Album", systemImage: "trash")
+                            }
+                        }
+
+                        if idx < albumEntities.count - 1 {
+                            Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
                         }
                     }
                 }
@@ -409,35 +606,29 @@ struct GalleryScreen: View {
 
     private func rollStatusLabel(_ roll: FilmRoll) -> String {
         switch roll.state {
-        case .active:
-            roll.isBlindMode ? "Blind Roll (Sealed)" : "Shooting"
-        case .readyToDevelop:
-            "Ready to Develop"
-        case .developed:
-            "Developed"
+        case .active: roll.isBlindMode ? "Blind Roll" : "Shooting"
+        case .readyToDevelop: "Ready to Develop"
+        case .developed: "Developed"
         }
     }
 
     private var emptyArchiveCard: some View {
-        VStack(alignment: .leading, spacing: GrainySpacing.md) {
+        VStack(alignment: .leading, spacing: 16) {
             emptyStateBlock(
-                kicker: viewModel.selectedFilter == .favorites ? "FAVORITES" : "YOUR CONTACT SHEET",
+                kicker: viewModel.selectedFilter == .favorites ? "FAVORITES" : "DARKROOM ARCHIVE",
                 headline: viewModel.selectedFilter == .favorites ? "No Favorite Photographs Yet" : "Your Archive Awaits Its First Frame",
-                detail: "Every frame captured in GRAINY preserves both its untouched original and its camera-simulated high-resolution render for before/after inspection."
+                detail: "Captured photographs preserve both the untouched original and the camera simulation render."
             )
 
             Button(action: onOpenCamera) {
-                HStack(spacing: 8) {
-                    Image(systemName: "camera.aperture")
-                    Text("RETURN TO CAMERA")
-                        .font(GrainyTypography.cameraPlate)
-                        .tracking(1.1)
-                }
-                .foregroundStyle(GrainyColors.charcoalPrimary)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .background(GrainyColors.ivoryPrimary)
-                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                Text("OPEN CAMERA")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(GrainyColors.warmBlack)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 12)
+                    .background(GrainyColors.warmWhite)
+                    .clipShape(Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -445,17 +636,14 @@ struct GalleryScreen: View {
 
     private func storageFooter(_ summary: PhotoVaultStorageSummary) -> some View {
         let total = ByteCountFormatter.string(fromByteCount: summary.totalBytes, countStyle: .file)
-        let orig = ByteCountFormatter.string(fromByteCount: summary.originalBytes, countStyle: .file)
-        let proc = ByteCountFormatter.string(fromByteCount: summary.processedBytes, countStyle: .file)
-
         return HStack {
-            Text("VAULT STORAGE: \(total.uppercased())")
+            Text("LOCAL VAULT · \(total.uppercased())")
             Spacer()
-            Text("ORIG \(orig) · SIM \(proc)")
+            Text("DISPLAY P3")
         }
         .font(GrainyTypography.instrumentSmall)
-        .foregroundStyle(GrainyColors.etchedSilver)
-        .padding(.top, GrainySpacing.sm)
+        .foregroundStyle(GrainyColors.mutedSilver)
+        .padding(.top, 8)
     }
 
     private func emptyStateBlock(kicker: String, headline: String, detail: String) -> some View {
@@ -464,24 +652,14 @@ struct GalleryScreen: View {
                 .font(GrainyTypography.sectionKicker)
                 .tracking(1.2)
                 .foregroundStyle(GrainyColors.meterAmber)
-
             Text(headline)
-                .font(GrainyTypography.editorialHeadline)
-                .foregroundStyle(GrainyColors.ivoryPrimary)
-
+                .font(GrainyTypography.editorialTitle)
+                .foregroundStyle(GrainyColors.warmWhite)
             Text(detail)
                 .font(GrainyTypography.uiBody)
                 .foregroundStyle(GrainyColors.etchedSilver)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(GrainySpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(GrainyColors.charcoalElevated)
-        .overlay(
-            RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
     }
 
     private func openViewer(photos: [CapturedPhoto], initialPhotoID: UUID) {
@@ -502,47 +680,51 @@ private struct AlbumDetailScreen: View {
     let onSelectPhoto: (UUID) -> Void
 
     private let columns = [
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4)
+        GridItem(.flexible(), spacing: 2),
+        GridItem(.flexible(), spacing: 2),
+        GridItem(.flexible(), spacing: 2)
     ]
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: GrainySpacing.lg) {
-                EditorialSectionHeader(
-                    kicker: "ALBUM",
-                    title: album.title,
-                    trailingLabel: "\(photos.count) FRAMES",
-                    isDark: true
-                )
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(album.title)
+                        .font(.system(size: 22, weight: .light))
+                        .foregroundStyle(GrainyColors.warmWhite)
+                    Text("\(photos.count) FRAMES")
+                        .font(GrainyTypography.instrumentSmall)
+                        .foregroundStyle(GrainyColors.mutedSilver)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
 
                 if photos.isEmpty {
-                    Text("No photographs assigned to this album yet. Open any photo in Gallery and tap Albums to add it.")
+                    Text("No photographs assigned to this album yet.")
                         .font(GrainyTypography.uiBody)
                         .foregroundStyle(GrainyColors.etchedSilver)
+                        .padding(.horizontal, 18)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 4) {
+                    LazyVGrid(columns: columns, spacing: 2) {
                         ForEach(photos) { photo in
                             Button {
                                 onSelectPhoto(photo.id)
                             } label: {
                                 VaultThumbnailView(
                                     relativePath: photo.thumbnailRelativePath,
-                                    fallbackLabel: photo.cameraDisplayName,
+                                    fallbackLabel: "",
                                     photoVault: photoVault
                                 )
-                                .aspectRatio(CGFloat(photo.aspectRatio.portraitRatio), contentMode: .fit)
-                                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                                .aspectRatio(1.0, contentMode: .fill)
+                                .clipped()
                             }
                             .buttonStyle(.plain)
                         }
                     }
                 }
             }
-            .padding(GrainySpacing.lg)
         }
-        .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+        .background(GrainyColors.warmBlack.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .navigationBarTitleDisplayMode(.inline)
     }

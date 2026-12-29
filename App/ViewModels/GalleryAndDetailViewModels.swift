@@ -4,9 +4,11 @@ import Observation
 
 public enum GalleryFilter: String, CaseIterable, Hashable, Sendable, Identifiable {
     case all = "All"
+    case filmRolls = "Film Rolls"
+    case byCamera = "Camera"
+    case byDate = "Date"
     case favorites = "Favorites"
     case albums = "Albums"
-    case filmRolls = "Film Rolls"
 
     public var id: String { rawValue }
 }
@@ -24,6 +26,7 @@ public final class GalleryViewModel {
     private let analyticsService: any AnalyticsServicing
 
     public var selectedFilter: GalleryFilter = .all
+    public var isContactSheetMode: Bool = false
     public var isCreateAlbumPresented: Bool = false
     public var newAlbumTitle: String = ""
     public var renamingAlbum: PhotoAlbum? = nil
@@ -58,7 +61,7 @@ public final class GalleryViewModel {
         }
 
         switch selectedFilter {
-        case .all:
+        case .all, .byCamera, .byDate:
             return visiblePhotos
         case .favorites:
             return visiblePhotos.filter(\.isFavorite)
@@ -67,6 +70,10 @@ public final class GalleryViewModel {
         case .filmRolls:
             return visiblePhotos.filter { $0.filmRollID != nil }
         }
+    }
+
+    public func cameraProfile(for id: String) -> CameraProfile? {
+        catalogService.profile(for: id)
     }
 
     public func photos(in album: PhotoAlbum, from allPhotos: [CapturedPhoto]) -> [CapturedPhoto] {
@@ -370,6 +377,9 @@ public final class PhotoDetailViewModel {
                 isFavorite: photo.isFavorite,
                 filmRollID: photo.filmRollID,
                 frameNumber: photo.frameNumber,
+                filmStockID: photo.filmStockID,
+                filmStockName: photo.filmStockName,
+                simulationName: photo.simulationName,
                 exif: photo.exif
             )
             photos[index] = updated

@@ -2,13 +2,11 @@ import GrainyCore
 import GrainyUI
 import SwiftUI
 
-/// Five-tab photography-workflow primary navigation container built around a cohesive
-/// darkroom aesthetic (Warm Black, Charcoal, Cream, Muted Silver & Tungsten Amber):
-/// 1. Camera (Primary shooting viewfinder)
-/// 2. Cameras (Digital, Analog & Special Camera Collection + Detail pages)
-/// 3. Film (19 Film Stocks, 11 Fujifilm-inspired Simulations, & Recipe Gallery)
-/// 4. Gallery (Captured Photos, Film Rolls, Contact Sheets & Export)
-/// 5. Profile (Membership, Saved Recipes, Owned Bag & Settings)
+/// Minimal four-tab navigation built around an analog darkroom experience:
+/// 1. Camera (Primary full-bleed shooting viewfinder)
+/// 2. Collection (Hero Camera Showcase, Film Stocks, Fujifilm Simulations & Recipes)
+/// 3. Gallery (Edge-to-edge personal photography archive & contact sheets)
+/// 4. Profile (Membership, Saved Recipes & Settings)
 struct RootTabView: View {
     let container: AppContainer
 
@@ -31,7 +29,12 @@ struct RootTabView: View {
                             container.galleryViewModel.selectedFilter = .filmRolls
                             container.router.openGallery()
                         },
-                        onOpenFilmLibrary: { container.router.openFilm() },
+                        onOpenCollectionCameras: {
+                            container.router.openCameras()
+                        },
+                        onOpenFilmLibrary: {
+                            container.router.openFilm()
+                        },
                         makeLabViewModel: {
                             container.makeCameraLabViewModel(
                                 baseCamera: container.cameraViewModel.activeCamera,
@@ -43,11 +46,20 @@ struct RootTabView: View {
                         }
                     )
 
-                case .cameras:
+                case .collection:
                     CameraCollectionScreen(
+                        selectedSection: Binding(
+                            get: { container.router.selectedCollectionSection },
+                            set: { container.router.selectedCollectionSection = $0 }
+                        ),
                         cameras: container.catalogService.allProfiles(),
                         filmStocks: container.catalogService.allFilmStocks(),
+                        builtInRecipes: container.catalogService.builtInRecipePresets(),
+                        savedRecipes: container.cameraViewModel.savedRecipes,
                         activeCameraID: container.cameraViewModel.activeCamera.id,
+                        activeFilmStockID: container.cameraViewModel.activeFilmStock?.id,
+                        activeSimulation: container.cameraViewModel.activeSimulation,
+                        activeFilmRoll: container.cameraViewModel.activeFilmRoll,
                         subscriptionState: container.cameraViewModel.subscriptionState,
                         calibrationViewModel: container.calibrationViewModel,
                         hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled,
@@ -63,23 +75,6 @@ struct RootTabView: View {
                             container.cameraViewModel.selectCamera(profile)
                             container.activateSimulationInViewfinder(sim)
                         },
-                        onOpenPaywall: { context in
-                            container.router.presentPaywall(context)
-                        }
-                    )
-
-                case .film:
-                    FilmLibraryScreen(
-                        filmStocks: container.catalogService.allFilmStocks(),
-                        builtInRecipes: container.catalogService.builtInRecipePresets(),
-                        savedRecipes: container.cameraViewModel.savedRecipes,
-                        activeFilmStockID: container.cameraViewModel.activeFilmStock?.id,
-                        activeSimulation: container.cameraViewModel.activeSimulation,
-                        activeFilmRoll: container.cameraViewModel.activeFilmRoll,
-                        subscriptionState: container.cameraViewModel.subscriptionState,
-                        calibrationViewModel: container.calibrationViewModel,
-                        hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled,
-                        language: container.settingsStore.settings.language,
                         onLoadFilmStock: { stock, asRoll in
                             container.activateFilmStockInViewfinder(stock, asRoll: asRoll)
                         },
@@ -92,6 +87,9 @@ struct RootTabView: View {
                         onOpenRecipeStudio: { seedRecipe in
                             studioSheetRecipe = seedRecipe
                             isStudioSheetPresented = true
+                        },
+                        onOpenSettings: {
+                            container.router.openProfile()
                         },
                         onOpenPaywall: { context in
                             container.router.presentPaywall(context)
@@ -145,7 +143,7 @@ struct RootTabView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            ArchitecturalTabBar(
+            MinimalDarkroomTabBar(
                 selectedTab: Binding(
                     get: { container.router.selectedTab },
                     set: { newTab in
@@ -156,7 +154,7 @@ struct RootTabView: View {
                 language: container.settingsStore.settings.language
             )
         }
-        .background(GrainyColors.charcoalPrimary)
+        .background(GrainyColors.warmBlack)
         .preferredColorScheme(.dark)
         .fullScreenCover(isPresented: $isStudioSheetPresented, onDismiss: {
             container.cameraViewModel.refreshSavedRecipes()
@@ -194,15 +192,16 @@ struct RootTabView: View {
     }
 }
 
-private struct ArchitecturalTabBar: View {
+/// Restrained, low-profile warm-black navigation strip that stays quiet behind photography.
+private struct MinimalDarkroomTabBar: View {
     @Binding var selectedTab: RootTab
     let language: AppLanguage
 
     var body: some View {
         VStack(spacing: 0) {
             Rectangle()
-                .fill(GrainyColors.hairlineDark)
-                .frame(height: 0.75)
+                .fill(GrainyColors.hairlineSubtle)
+                .frame(height: 0.5)
 
             HStack(spacing: 0) {
                 ForEach(RootTab.allCases) { tab in
@@ -210,21 +209,19 @@ private struct ArchitecturalTabBar: View {
                     Button {
                         selectedTab = tab
                     } label: {
-                        VStack(spacing: 4) {
+                        VStack(spacing: 3.5) {
                             Image(systemName: tab.symbolName)
-                                .font(.system(size: 17, weight: isSelected ? .medium : .regular))
-                                .foregroundStyle(isSelected ? GrainyColors.meterAmber : GrainyColors.etchedSilver.opacity(0.7))
+                                .font(.system(size: 16.5, weight: isSelected ? .medium : .light))
+                                .foregroundStyle(isSelected ? GrainyColors.warmWhite : GrainyColors.mutedSilver)
 
                             Text(L10n.tabTitle(tab, language: language))
-                                .font(.system(size: 9, weight: isSelected ? .semibold : .medium, design: .monospaced))
-                                .tracking(0.6)
+                                .font(.system(size: 9.5, weight: isSelected ? .medium : .regular, design: .default))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .foregroundStyle(isSelected ? GrainyColors.ivoryPrimary : GrainyColors.etchedSilver.opacity(0.65))
+                                .foregroundStyle(isSelected ? GrainyColors.warmWhite : GrainyColors.mutedSilver)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 9)
-                        .padding(.bottom, 6)
+                        .padding(.top, 8)
+                        .padding(.bottom, 5)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -232,8 +229,8 @@ private struct ArchitecturalTabBar: View {
                     .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                 }
             }
-            .padding(.horizontal, 6)
-            .background(GrainyColors.charcoalPrimary)
+            .padding(.horizontal, 10)
+            .background(GrainyColors.warmBlack)
         }
     }
 }
