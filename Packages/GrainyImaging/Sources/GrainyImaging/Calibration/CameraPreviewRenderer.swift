@@ -40,9 +40,67 @@ public struct ImageCalibrationMetrics: Sendable, Equatable {
 public final class CameraPreviewRenderer: Sendable {
     private let engine: CameraSimulationEngine
     private let cacheLock = OSAllocatedUnfairLock<[String: Data]>(initialState: [:])
+    private let customScenePhotosLock = OSAllocatedUnfairLock<[CalibrationScenePreset: Data]>(initialState: [:])
 
     public init(engine: CameraSimulationEngine) {
         self.engine = engine
+    }
+
+    /// Registers a real-world photograph (e.g., cached online sample photo) for a lighting scene
+    /// so all film stock, camera, simulation, and recipe previews grade real photography on Metal GPU.
+    public func setCustomScenePhotoData(_ data: Data, for preset: CalibrationScenePreset) {
+        let alreadySame = customScenePhotosLock.withLock { map -> Bool in
+            if map[preset]?.count == data.count { return true }
+            map[preset] = data
+            return false
+        }
+        if !alreadySame {
+            clearCache()
+        }
+    }
+
+    private func makeSceneCIImage(
+        preset: CalibrationScenePreset,
+        width: Int,
+        height: Int
+    ) -> CIImage? {
+        if let customData = customScenePhotosLock.withLock({ $0[preset] }),
+           let photoCI = Self.decodeAspectFilledCIImage(from: customData, width: width, height: height) {
+            return photoCI
+        }
+        return CalibrationSceneGenerator.makeCIImage(preset: preset, width: width, height: height)
+    }
+
+    private static func decodeAspectFilledCIImage(from data: Data, width: Int, height: Int) -> CIImage? {
+        guard width > 16, height > 16,
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(width, height) * 2
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        let ci = CIImage(cgImage: cg)
+        let ext = ci.extent
+        guard ext.width > 1, ext.height > 1 else { return nil }
+
+        let targetW = CGFloat(width)
+        let targetH = CGFloat(height)
+        let scale = max(targetW / ext.width, targetH / ext.height)
+        let scaledW = ext.width * scale
+        let scaledH = ext.height * scale
+        let dx = (targetW - scaledW) * 0.5 - ext.origin.x * scale
+        let dy = (targetH - scaledH) * 0.5 - ext.origin.y * scale
+
+        let transform = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale)
+        return ci
+            .transformed(by: transform)
+            .cropped(to: CGRect(x: 0, y: 0, width: targetW, height: targetH))
     }
 
     /// Renders an untouched Display P3 JPEG preview of a calibration scene for Before/Original comparison.
@@ -57,9 +115,9 @@ public final class CameraPreviewRenderer: Sendable {
         }
 
         let engineRef = engine
-        let rendered: Data? = await Task.detached(priority: .userInitiated) {
+        let rendered: Data? = await Task.detached(priority: .userInitiated) { [self] in
             autoreleasepool {
-                guard let source = CalibrationSceneGenerator.makeCIImage(
+                guard let source = self.makeSceneCIImage(
                     preset: preset,
                     width: width,
                     height: height
@@ -90,9 +148,9 @@ public final class CameraPreviewRenderer: Sendable {
         }
 
         let engineRef = engine
-        let rendered: Data? = await Task.detached(priority: .userInitiated) {
+        let rendered: Data? = await Task.detached(priority: .userInitiated) { [self] in
             autoreleasepool {
-                guard let source = CalibrationSceneGenerator.makeCIImage(
+                guard let source = self.makeSceneCIImage(
                     preset: preset,
                     width: width,
                     height: height
@@ -143,9 +201,9 @@ public final class CameraPreviewRenderer: Sendable {
         }
 
         let engineRef = engine
-        let rendered: Data? = await Task.detached(priority: .userInitiated) {
+        let rendered: Data? = await Task.detached(priority: .userInitiated) { [self] in
             autoreleasepool {
-                guard let source = CalibrationSceneGenerator.makeCIImage(
+                guard let source = self.makeSceneCIImage(
                     preset: preset,
                     width: width,
                     height: height
@@ -194,9 +252,9 @@ public final class CameraPreviewRenderer: Sendable {
 
         let engineRef = engine
         let recipeCopy = recipe
-        let rendered: Data? = await Task.detached(priority: .userInitiated) {
+        let rendered: Data? = await Task.detached(priority: .userInitiated) { [self] in
             autoreleasepool {
-                guard let source = CalibrationSceneGenerator.makeCIImage(
+                guard let source = self.makeSceneCIImage(
                     preset: preset,
                     width: width,
                     height: height
@@ -236,9 +294,9 @@ public final class CameraPreviewRenderer: Sendable {
         }
 
         let engineRef = engine
-        let rendered: Data? = await Task.detached(priority: .userInitiated) {
+        let rendered: Data? = await Task.detached(priority: .userInitiated) { [self] in
             autoreleasepool {
-                guard let source = CalibrationSceneGenerator.makeCIImage(
+                guard let source = self.makeSceneCIImage(
                     preset: preset,
                     width: width,
                     height: height
@@ -272,10 +330,11 @@ public final class CameraPreviewRenderer: Sendable {
         maxPixels: Int = 720
     ) async -> Data? {
         let engineRef = engine
+        let customSceneData = customScenePhotosLock.withLock { $0[fallbackPreset] }
         return await Task.detached(priority: .userInitiated) {
             autoreleasepool {
                 guard let proxy = Self.loadLabProxyCIImage(
-                    sourceImageData: sourceImageData,
+                    sourceImageData: sourceImageData ?? customSceneData,
                     fallbackPreset: fallbackPreset,
                     maxPixels: maxPixels
                 ) else {
@@ -296,10 +355,11 @@ public final class CameraPreviewRenderer: Sendable {
         maxPixels: Int = 720
     ) async -> Data? {
         let engineRef = engine
+        let customSceneData = customScenePhotosLock.withLock { $0[fallbackPreset] }
         return await Task.detached(priority: .userInitiated) {
             autoreleasepool {
                 guard let proxy = Self.loadLabProxyCIImage(
-                    sourceImageData: sourceImageData,
+                    sourceImageData: sourceImageData ?? customSceneData,
                     fallbackPreset: fallbackPreset,
                     maxPixels: maxPixels
                 ) else {

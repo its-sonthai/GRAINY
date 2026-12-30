@@ -150,11 +150,18 @@ public final class AppContainer {
         analyticsService: (any AnalyticsServicing)? = nil,
         settingsStore: AppSettingsStore = AppSettingsStore()
     ) {
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         let defaultSupabaseAuth = SupabaseAuthService()
         let resolvedAuthService = authService ?? defaultSupabaseAuth
         let resolvedCloudSync: (any CloudRecipeSyncing)? = cloudRecipeSync ?? (resolvedAuthService as? any CloudRecipeSyncing)
         let resolvedAnalytics = analyticsService ?? GrainyAnalyticsService(isEnabled: settingsStore.settings.analyticsEnabled)
-        let resolvedEntitlements: any EntitlementServicing = entitlementService ?? RevenueCatEntitlementService()
+        let resolvedEntitlements: any EntitlementServicing = if let entitlementService {
+            entitlementService
+        } else if isRunningTests {
+            RevenueCatEntitlementService()
+        } else {
+            TestingEntitlementService(base: RevenueCatEntitlementService(), settingsStore: settingsStore)
+        }
 
         let resolvedSimulationService = simulationService ?? CameraSimulationEngine()
         let resolvedPreviewRenderer: (any CameraPreviewRendering)? = if let previewRenderer {
@@ -356,6 +363,8 @@ public final class AppContainer {
             baseCamera: resolvedCamera,
             initialRecipe: initialRecipe ?? cameraViewModel.activeRecipe,
             targetPhoto: targetPhoto,
+            liveFrameStore: targetPhoto == nil ? cameraViewModel.liveFrameStore : nil,
+            isLiveCameraAvailable: targetPhoto == nil && cameraViewModel.sessionState == .running,
             catalogService: catalogService,
             previewRenderer: previewRenderer,
             simulationService: simulationService,
@@ -365,6 +374,13 @@ public final class AppContainer {
             entitlementService: entitlementService,
             analyticsService: analyticsService
         )
+    }
+
+    /// Toggles Test Pro Mode (all 21 cameras, 19 film stocks, 11 simulations, unlimited recipes & native 48MP exports)
+    /// and immediately refreshes every tab ViewModel.
+    public func setTestProUnlocked(_ enabled: Bool) async {
+        settingsStore.settings.testProUnlocked = enabled
+        await refreshAllEntitlements()
     }
 
     /// Factory creating the editorial GRAINY Pro & Camera Pack paywall ViewModel.

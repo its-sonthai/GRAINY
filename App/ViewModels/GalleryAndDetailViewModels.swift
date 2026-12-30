@@ -27,6 +27,9 @@ public final class GalleryViewModel {
 
     public var selectedFilter: GalleryFilter = .all
     public var isContactSheetMode: Bool = false
+    public var isSelectionMode: Bool = false
+    public var selectedPhotoIDs: Set<UUID> = []
+    public private(set) var isBatchProcessing: Bool = false
     public var isCreateAlbumPresented: Bool = false
     public var newAlbumTitle: String = ""
     public var renamingAlbum: PhotoAlbum? = nil
@@ -138,6 +141,62 @@ public final class GalleryViewModel {
         }
     }
 
+    public func toggleSelectionMode() {
+        isSelectionMode.toggle()
+        if !isSelectionMode {
+            selectedPhotoIDs.removeAll()
+        }
+    }
+
+    public func togglePhotoSelection(_ photoID: UUID) {
+        if selectedPhotoIDs.contains(photoID) {
+            selectedPhotoIDs.remove(photoID)
+        } else {
+            selectedPhotoIDs.insert(photoID)
+        }
+    }
+
+    public func selectAllPhotos(_ photos: [CapturedPhoto]) {
+        selectedPhotoIDs = Set(photos.map(\.id))
+    }
+
+    public func batchExportSelected(from photos: [CapturedPhoto]) async {
+        let targets = photos.filter { selectedPhotoIDs.contains($0.id) }
+        guard !targets.isEmpty, !isBatchProcessing else { return }
+        isBatchProcessing = true
+        defer { isBatchProcessing = false }
+
+        let state = await entitlementService.currentState()
+        let variant: PhotoExportVariant = state.isProActive ? .processedFullResolution : .processedStandard
+        var exportedCount = 0
+        for photo in targets {
+            let url = photoVault.fileURL(for: photo.processedRelativePath)
+            if (try? await photoExporter.exportPhotoToLibrary(fileURL: url, variant: variant)) != nil {
+                exportedCount += 1
+            }
+        }
+        selectedPhotoIDs.removeAll()
+        isSelectionMode = false
+        statusMessage = exportedCount > 0
+            ? "Saved \(exportedCount) photograph(s) to Apple Photos."
+            : "Could not export selected photographs. Check Photos library permission."
+    }
+
+    public func batchDeleteSelected(from photos: [CapturedPhoto]) async {
+        let targets = photos.filter { selectedPhotoIDs.contains($0.id) }
+        guard !targets.isEmpty, !isBatchProcessing else { return }
+        isBatchProcessing = true
+        defer { isBatchProcessing = false }
+
+        for photo in targets {
+            try? photoStore?.deletePhoto(id: photo.id)
+            await photoVault.deleteFiles(for: photo)
+        }
+        selectedPhotoIDs.removeAll()
+        isSelectionMode = false
+        await refreshStorageSummary()
+    }
+
     public func refreshStorageSummary() async {
         storageSummary = await photoVault.storageSummary()
     }
@@ -164,7 +223,7 @@ public final class GalleryViewModel {
 @Observable
 @MainActor
 public final class PhotoDetailViewModel {
-    private let photoVault: any PhotoVaultServicing
+    public let photoVault: any PhotoVaultServicing
     private let photoStore: (any PhotoRecordStoring)?
     private let photoExporter: any PhotoLibraryExporting
     private let catalogService: any CameraCatalogServicing
@@ -181,6 +240,7 @@ public final class PhotoDetailViewModel {
     public var isExportSheetPresented: Bool = false
     public var isDeleteConfirmPresented: Bool = false
 
+    public private(set) var processedDataCache: [UUID: Data] = [:]
     public private(set) var processedImageData: Data? = nil
     public private(set) var originalImageData: Data? = nil
     public private(set) var processedByteSize: Int64 = 0
@@ -229,6 +289,16 @@ public final class PhotoDetailViewModel {
         return catalogService.profile(for: photo.cameraID)
     }
 
+    /// Ensures a specific page's full-quality processed image is loaded in the bounded paging cache
+    /// so horizontal swipes between adjacent photographs render instantaneously with zero blank frames.
+    public func ensureProcessedDataLoaded(for photo: CapturedPhoto) async {
+        if processedDataCache[photo.id] != nil { return }
+        if let data = await photoVault.loadData(for: photo.processedRelativePath) {
+            processedDataCache[photo.id] = data
+            trimProcessedDataCache()
+        }
+    }
+
     public func loadCurrentPhotoDetails() async {
         guard let photo = currentPhoto else { return }
         let targetID = photo.id
@@ -236,7 +306,11 @@ public final class PhotoDetailViewModel {
         subscriptionState = await entitlementService.currentState()
         refreshAlbumState(for: targetID)
 
-        let processedData = await photoVault.loadData(for: photo.processedRelativePath)
+        let processedData: Data? = if let cached = processedDataCache[targetID] {
+            cached
+        } else {
+            await photoVault.loadData(for: photo.processedRelativePath)
+        }
         let processedSize = await photoVault.fileSizeBytes(for: photo.processedRelativePath)
 
         var origData: Data? = nil
@@ -248,6 +322,10 @@ public final class PhotoDetailViewModel {
 
         // Guard against stale async completion if user swiped quickly to another photo.
         guard currentPhotoID == targetID else { return }
+        if let processedData {
+            processedDataCache[targetID] = processedData
+            trimProcessedDataCache()
+        }
         processedImageData = processedData
         originalImageData = origData
         processedByteSize = processedSize
@@ -257,7 +335,31 @@ public final class PhotoDetailViewModel {
             isSplitCompareActive = false
         }
 
+        // Preload immediate left & right neighbors so swiping feels instantaneous like Apple Photos & Dazz Cam.
+        await preloadAdjacentPhotos()
         await refreshShareURL(for: photo)
+    }
+
+    private func preloadAdjacentPhotos() async {
+        let idx = currentIndex
+        let neighborIndices = [idx - 1, idx + 1].filter { $0 >= 0 && $0 < photos.count }
+        for nIdx in neighborIndices {
+            let neighbor = photos[nIdx]
+            if processedDataCache[neighbor.id] == nil {
+                if let data = await photoVault.loadData(for: neighbor.processedRelativePath) {
+                    processedDataCache[neighbor.id] = data
+                }
+            }
+        }
+        trimProcessedDataCache()
+    }
+
+    private func trimProcessedDataCache() {
+        guard processedDataCache.count > 7 else { return }
+        let idx = currentIndex
+        let keepRange = max(0, idx - 2)...min(max(0, photos.count - 1), idx + 2)
+        let keepIDs = Set(photos.enumerated().compactMap { keepRange.contains($0.offset) ? $0.element.id : nil })
+        processedDataCache = processedDataCache.filter { keepIDs.contains($0.key) }
     }
 
     public func toggleFavorite() {

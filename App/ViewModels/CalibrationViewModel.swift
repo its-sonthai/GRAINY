@@ -18,6 +18,7 @@ public final class CalibrationViewModel {
     public private(set) var simulationImagesByType: [FilmSimulationType: Data] = [:]
     public private(set) var recipeImagesByID: [String: Data] = [:]
     public private(set) var isRendering: Bool = false
+    public private(set) var hasLoadedOnlineSamplePhotos: Bool = false
 
     public init(
         catalogService: any CameraCatalogServicing,
@@ -28,7 +29,26 @@ public final class CalibrationViewModel {
         self.launchCameras = catalogService.allProfiles()
     }
 
+    /// Downloads and caches real online photography samples (once per device), injecting them into
+    /// the Metal GPU preview renderer so Film Stocks, Cameras, Simulations & Recipes display real photos.
+    public func loadOnlineSamplePhotosIfNeeded() async {
+        guard !hasLoadedOnlineSamplePhotos, let renderer = previewRenderer else { return }
+        let fetched = await OnlineSamplePhotoService.shared.fetchAllScenes()
+        guard !fetched.isEmpty else { return }
+        for (scene, data) in fetched {
+            renderer.setCustomScenePhotoData(data, for: scene)
+        }
+        hasLoadedOnlineSamplePhotos = true
+        // Clear old synthetic swatches so screens immediately re-render with the real graded photographs
+        originalImageData = nil
+        simulatedImagesByCameraID.removeAll()
+        filmStockImagesByID.removeAll()
+        simulationImagesByType.removeAll()
+        recipeImagesByID.removeAll()
+    }
+
     public func loadCurrentScene() async {
+        await loadOnlineSamplePhotosIfNeeded()
         guard let renderer = previewRenderer else { return }
         isRendering = true
         let scene = selectedScene
@@ -70,6 +90,7 @@ public final class CalibrationViewModel {
     }
 
     public func loadFilmStockPreviewsIfNeeded() async {
+        await loadOnlineSamplePhotosIfNeeded()
         guard let renderer = previewRenderer else { return }
         let stocks = catalogService.allFilmStocks()
         let neutralBody = catalogService.allProfiles().first(where: { $0.experience.bodyStyle == .classicSLR })
@@ -85,6 +106,7 @@ public final class CalibrationViewModel {
     }
 
     public func loadSimulationPreviewsIfNeeded() async {
+        await loadOnlineSamplePhotosIfNeeded()
         guard let renderer = previewRenderer else { return }
         let digitalBody = catalogService.allProfiles().first(where: { $0.experience.supportsFilmSimulations })
             ?? catalogService.defaultProfile()
@@ -99,6 +121,7 @@ public final class CalibrationViewModel {
     }
 
     public func loadRecipePreviewsIfNeeded() async {
+        await loadOnlineSamplePhotosIfNeeded()
         guard let renderer = previewRenderer else { return }
         let presets = catalogService.builtInRecipePresets()
         let scene = selectedScene

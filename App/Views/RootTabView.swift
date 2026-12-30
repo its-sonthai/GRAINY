@@ -152,6 +152,9 @@ struct RootTabView: View {
                         },
                         onDeleteImportedLUT: { lut in
                             container.cameraViewModel.deleteImportedLUT(lut)
+                        },
+                        onTestProModeChanged: { enabled in
+                            Task { await container.setTestProUnlocked(enabled) }
                         }
                     )
                 }
@@ -202,7 +205,10 @@ struct RootTabView: View {
                 viewModel: container.makePaywallViewModel(context: context),
                 calibrationViewModel: container.calibrationViewModel,
                 hapticsEnabled: container.settingsStore.settings.shutterHapticsEnabled,
-                language: container.settingsStore.settings.language
+                language: container.settingsStore.settings.language,
+                onUnlockTestPro: {
+                    await container.setTestProUnlocked(true)
+                }
             )
         }
     }

@@ -780,6 +780,32 @@ public final class CameraViewModel {
         }
     }
 
+    /// Loads an independent Film Stock together with live color adjustments (from Film Selector tuning).
+    public func selectFilmStockWithTunedRecipe(_ stock: FilmStock, recipe: CameraRecipe) {
+        guard subscriptionState.canAccessFilmStock(stock) else {
+            statusNotice = "\(stock.name) is included with GRAINY Pro."
+            return
+        }
+        isNormalModeEnabled = false
+        activeFilmStock = stock
+        activeRecipe = recipe
+        exposureBiasEV = Double(recipe.exposure)
+        settingsStore.settings.lastSelectedFilmStockID = stock.id
+        statusNotice = "Loaded \(stock.name) with custom color tuning."
+
+        let service = cameraService
+        let ev = hardwareExposureBiasDelta
+        let isRunning = (sessionState == .running)
+        enqueueHardwareSync {
+            await service.updateNormalMode(false)
+            await service.updateActiveFilmStock(stock)
+            await service.updateActiveRecipe(recipe)
+            if isRunning {
+                try? await service.setExposureBias(ev)
+            }
+        }
+    }
+
     public func clearActiveRecipe() {
         activeRecipe = nil
         exposureBiasEV = Double(activeCamera.toneResponse.exposureEV)

@@ -64,6 +64,10 @@ public final class GPUCameraPreviewAdapter: CameraPreviewRendering {
         self.renderer = CameraPreviewRenderer(engine: engine)
     }
 
+    public func setCustomScenePhotoData(_ data: Data, for scene: CalibrationSceneKind) {
+        renderer.setCustomScenePhotoData(data, for: mapPreset(scene))
+    }
+
     public func renderOriginalPreview(scene: CalibrationSceneKind) async -> Data? {
         await renderer.renderOriginalSceneData(preset: mapPreset(scene))
     }

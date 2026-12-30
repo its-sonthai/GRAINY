@@ -474,9 +474,12 @@ public protocol CameraPreviewRendering: Sendable {
         profile: CameraProfile,
         recipe: CameraRecipe
     ) async -> Data?
+    func setCustomScenePhotoData(_ data: Data, for scene: CalibrationSceneKind)
 }
 
 public extension CameraPreviewRendering {
+    func setCustomScenePhotoData(_ data: Data, for scene: CalibrationSceneKind) {}
+
     func renderFilmStockPreview(stock: FilmStock, baseProfile: CameraProfile, scene: CalibrationSceneKind) async -> Data? {
         nil
     }

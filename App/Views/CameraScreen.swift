@@ -91,6 +91,9 @@ struct CameraScreen: View {
             await viewModel.onCameraAppear()
         }
         .onDisappear {
+            // Keep AVCaptureSession streaming while CameraLabScreen or FilmSelectorSheet
+            // is presented on top so their live Metal viewfinder previews run at 60fps!
+            guard !viewModel.isCameraLabPresented && !viewModel.isFilmSelectorPresented else { return }
             Task {
                 await viewModel.onCameraDisappear()
             }
@@ -175,6 +178,9 @@ struct CameraScreen: View {
                 subscriptionState: viewModel.subscriptionState,
                 calibrationViewModel: calibrationViewModel,
                 hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                liveFrameStore: viewModel.liveFrameStore,
+                isLiveCameraAvailable: viewModel.sessionState == .running,
+                language: lang,
                 onSelectNative: {
                     viewModel.selectFilmStock(nil)
                 },
@@ -197,6 +203,9 @@ struct CameraScreen: View {
                     if let roll = filmRollViewModel.createAndLoadRoll() {
                         viewModel.loadFilmRoll(roll)
                     }
+                },
+                onApplyTunedFilmStock: { stock, tunedRecipe in
+                    viewModel.selectFilmStockWithTunedRecipe(stock, recipe: tunedRecipe)
                 },
                 onOpenRollManager: {
                     viewModel.isFilmSelectorPresented = false

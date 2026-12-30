@@ -3,8 +3,10 @@ import GrainyCore
 import GrainyUI
 import SwiftUI
 
-/// Darkroom full-screen photo viewer with swipeable paging, press-and-hold Original peek,
-/// conflict-free Before/After split curtain, EXIF/camera stock info, album picker, and high-res export/share.
+/// Dazz Cam-inspired darkroom full-screen photo viewer:
+/// - Smooth horizontal swipe paging between EVERY photograph (`TabView(.page)` with per-page preloaded images)
+/// - Synchronized Dazz-style bottom filmstrip thumbnail scrubber so you can swipe OR tap any frame
+/// - Press-and-hold Original peek, conflict-free Before/After split curtain, EXIF metadata, Lab edit & export.
 struct PhotoDetailScreen: View {
     @Bindable var viewModel: PhotoDetailViewModel
     let hapticsEnabled: Bool
@@ -19,7 +21,7 @@ struct PhotoDetailScreen: View {
 
     var body: some View {
         ZStack {
-            GrainyColors.charcoalPrimary.ignoresSafeArea()
+            GrainyColors.warmBlack.ignoresSafeArea()
 
             if viewModel.isSplitCompareActive {
                 // Dedicated view outside TabView so dragging the split curtain never fights horizontal paging.
@@ -33,11 +35,9 @@ struct PhotoDetailScreen: View {
             } else {
                 TabView(selection: $viewModel.currentPhotoID) {
                     ForEach(viewModel.photos) { photo in
-                        let isCurrent = (photo.id == viewModel.currentPhotoID)
-                        BeforeAfterSplitView(
-                            processedImageData: isCurrent ? viewModel.processedImageData : nil,
-                            originalImageData: isCurrent ? viewModel.originalImageData : nil,
-                            isSplitModeActive: false,
+                        SwipeablePhotoPageView(
+                            photo: photo,
+                            viewModel: viewModel,
                             hapticsEnabled: hapticsEnabled,
                             onSingleTap: {
                                 withAnimation(.easeInOut(duration: 0.18)) {
@@ -49,6 +49,7 @@ struct PhotoDetailScreen: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                .ignoresSafeArea(edges: .horizontal)
             }
 
             if viewModel.isChromeVisible {
@@ -59,6 +60,9 @@ struct PhotoDetailScreen: View {
                         statusToast(message)
                             .padding(.horizontal, GrainySpacing.md)
                             .padding(.bottom, GrainySpacing.xs)
+                    }
+                    if viewModel.photos.count > 1 && !viewModel.isSplitCompareActive {
+                        bottomFilmstripScrubber
                     }
                     bottomToolbar
                 }
@@ -76,6 +80,7 @@ struct PhotoDetailScreen: View {
                     processedBytes: viewModel.processedByteSize,
                     originalBytes: viewModel.originalByteSize,
                     cameraProfile: viewModel.cameraProfileForCurrentPhoto(),
+                    language: language,
                     onRemoveOriginalOnly: {
                         Task { await viewModel.removeOriginalCopyOnly() }
                     },
@@ -97,6 +102,7 @@ struct PhotoDetailScreen: View {
         .sheet(isPresented: $viewModel.isExportSheetPresented) {
             PhotoExportSheet(
                 viewModel: viewModel,
+                language: language,
                 onOpenPaywall: { context in
                     viewModel.isExportSheetPresented = false
                     dismiss()
@@ -128,21 +134,27 @@ struct PhotoDetailScreen: View {
             }
         }
         .confirmationDialog(
-            "Delete this photograph permanently?",
+            L10n.t("Delete this photograph permanently?", vi: "Xóa vĩnh viễn bức ảnh này?", language: language),
             isPresented: $viewModel.isDeleteConfirmPresented,
             titleVisibility: .visible
         ) {
-            Button("Delete Photograph & Original", role: .destructive) {
+            Button(L10n.t("Delete Photograph & Original", vi: "Xóa ảnh và bản gốc", language: language), role: .destructive) {
                 Task {
                     let isEmpty = await viewModel.deleteCurrentPhoto()
                     if isEmpty { dismiss() }
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.t("Cancel", vi: "Hủy", language: language), role: .cancel) {}
         } message: {
-            Text("This removes the photograph from GRAINY's archive, albums, and local vault.")
+            Text(L10n.t(
+                "This removes the photograph from GRAINY's archive, albums, and local vault.",
+                vi: "Ảnh sẽ bị xóa khỏi thư viện GRAINY, các album và bộ nhớ cục bộ.",
+                language: language
+            ))
         }
     }
+
+    // MARK: - Top Bar
 
     private var topBar: some View {
         HStack {
@@ -164,16 +176,27 @@ struct PhotoDetailScreen: View {
 
             if let photo = viewModel.currentPhoto {
                 VStack(spacing: 2) {
-                    Text(photo.cameraDisplayName)
-                        .font(GrainyTypography.cameraPlate)
-                        .tracking(1.1)
-                        .foregroundStyle(GrainyColors.warmWhite)
+                    HStack(spacing: 6) {
+                        Text(photo.cameraDisplayName)
+                            .font(.system(size: 13.5, weight: .semibold, design: .default))
+                            .foregroundStyle(GrainyColors.warmWhite)
+
+                        if viewModel.photos.count > 1 {
+                            Text("\(viewModel.currentIndex + 1)/\(viewModel.photos.count)")
+                                .font(.system(size: 10.5, weight: .medium, design: .default).monospacedDigit())
+                                .foregroundStyle(GrainyColors.meterAmber)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(GrainyColors.darkGraphite)
+                                .clipShape(Capsule())
+                        }
+                    }
 
                     let filmOrSim = photo.filmStockName ?? photo.simulationName ?? photo.recipeName
-                    Text([filmOrSim, photo.createdAt.formatted(date: .abbreviated, time: .omitted)]
+                    Text([filmOrSim, photo.createdAt.formatted(date: .abbreviated, time: .shortened)]
                         .compactMap { $0 }
                         .joined(separator: " · "))
-                        .font(GrainyTypography.instrumentSmall)
+                        .font(.system(size: 11, weight: .regular, design: .default).monospacedDigit())
                         .foregroundStyle(GrainyColors.etchedSilver)
                         .lineLimit(1)
                 }
@@ -198,19 +221,75 @@ struct PhotoDetailScreen: View {
         }
         .padding(.horizontal, GrainySpacing.md)
         .padding(.vertical, GrainySpacing.sm)
-        .background(GrainyColors.charcoalPrimary.opacity(0.86))
+        .background(
+            LinearGradient(
+                colors: [GrainyColors.warmBlack.opacity(0.92), GrainyColors.warmBlack.opacity(0.68), Color.clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .top)
+        )
     }
+
+    // MARK: - Dazz Cam-Style Bottom Filmstrip Thumbnail Scrubber
+
+    private var bottomFilmstripScrubber: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(viewModel.photos) { photo in
+                        let isActive = (photo.id == viewModel.currentPhotoID)
+                        Button {
+                            GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                viewModel.currentPhotoID = photo.id
+                            }
+                        } label: {
+                            VaultThumbnailView(
+                                relativePath: photo.thumbnailRelativePath,
+                                fallbackLabel: "",
+                                photoVault: viewModel.photoVault
+                            )
+                            .frame(width: isActive ? 46 : 34, height: isActive ? 54 : 44)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(isActive ? GrainyColors.warmWhite : Color.clear, lineWidth: 1.5)
+                            )
+                            .opacity(isActive ? 1.0 : 0.62)
+                        }
+                        .buttonStyle(.plain)
+                        .id(photo.id)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+            }
+            .background(GrainyColors.warmBlack.opacity(0.86))
+            .onAppear {
+                proxy.scrollTo(viewModel.currentPhotoID, anchor: .center)
+            }
+            .onChange(of: viewModel.currentPhotoID) { _, nextID in
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo(nextID, anchor: .center)
+                }
+            }
+        }
+    }
+
+    // MARK: - Bottom Action Bar
 
     private var bottomToolbar: some View {
         VStack(spacing: 0) {
             Rectangle()
-                .fill(GrainyColors.hairlineDark)
+                .fill(GrainyColors.hairlineSubtle)
                 .frame(height: 0.5)
 
             HStack {
                 toolbarAction(
                     icon: (viewModel.currentPhoto?.isFavorite == true) ? "heart.fill" : "heart",
-                    label: "FAVORITE",
+                    label: L10n.t("Like", vi: "Thích", language: language),
                     isActive: viewModel.currentPhoto?.isFavorite == true
                 ) {
                     GrainyHaptics.dialTick(enabled: hapticsEnabled)
@@ -219,7 +298,7 @@ struct PhotoDetailScreen: View {
 
                 toolbarAction(
                     icon: "rectangle.lefthalf.inset.filled.arrow.left",
-                    label: "COMPARE",
+                    label: L10n.t("Compare", vi: "So sánh", language: language),
                     isActive: viewModel.isSplitCompareActive
                 ) {
                     GrainyHaptics.dialTick(enabled: hapticsEnabled)
@@ -229,11 +308,15 @@ struct PhotoDetailScreen: View {
 
                 toolbarAction(
                     icon: "slider.horizontal.3",
-                    label: "LAB",
+                    label: L10n.t("Edit", vi: "Chỉnh", language: language),
                     isActive: false
                 ) {
                     guard viewModel.hasOriginalCopy else {
-                        viewModel.statusMessage = "Untouched original required for non-destructive Camera Lab editing."
+                        viewModel.statusMessage = L10n.t(
+                            "Untouched original required for non-destructive Camera Lab editing.",
+                            vi: "Cần ảnh gốc nguyên bản để chỉnh sửa không phá hủy trong phòng công thức.",
+                            language: language
+                        )
                         return
                     }
                     isLabPresented = true
@@ -242,7 +325,7 @@ struct PhotoDetailScreen: View {
 
                 toolbarAction(
                     icon: "info.circle",
-                    label: "INFO",
+                    label: L10n.t("Info", vi: "Thông tin", language: language),
                     isActive: false
                 ) {
                     viewModel.isInfoSheetPresented = true
@@ -250,7 +333,7 @@ struct PhotoDetailScreen: View {
 
                 toolbarAction(
                     icon: "folder",
-                    label: "ALBUMS",
+                    label: L10n.t("Album", vi: "Album", language: language),
                     isActive: !viewModel.memberAlbumIDs.isEmpty
                 ) {
                     viewModel.isAlbumPickerPresented = true
@@ -258,7 +341,7 @@ struct PhotoDetailScreen: View {
 
                 toolbarAction(
                     icon: "arrow.down.to.line",
-                    label: "EXPORT",
+                    label: L10n.t("Save", vi: "Lưu", language: language),
                     isActive: false
                 ) {
                     viewModel.isExportSheetPresented = true
@@ -266,7 +349,7 @@ struct PhotoDetailScreen: View {
 
                 toolbarAction(
                     icon: "trash",
-                    label: "DELETE",
+                    label: L10n.t("Delete", vi: "Xóa", language: language),
                     isActive: false
                 ) {
                     viewModel.isDeleteConfirmPresented = true
@@ -274,7 +357,7 @@ struct PhotoDetailScreen: View {
             }
             .padding(.horizontal, GrainySpacing.sm)
             .padding(.vertical, 12)
-            .background(GrainyColors.charcoalPrimary.opacity(0.92))
+            .background(GrainyColors.warmBlack.opacity(0.95).ignoresSafeArea(edges: .bottom))
         }
     }
 
@@ -284,8 +367,8 @@ struct PhotoDetailScreen: View {
                 Image(systemName: icon)
                     .font(.system(size: 16, weight: .regular))
                 Text(label)
-                    .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .tracking(0.6)
+                    .font(.system(size: 10, weight: .medium, design: .default))
+                    .lineLimit(1)
             }
             .foregroundStyle(isActive ? GrainyColors.meterAmber : GrainyColors.ivoryPrimary)
             .frame(maxWidth: .infinity)
@@ -320,6 +403,31 @@ struct PhotoDetailScreen: View {
     }
 }
 
+/// Independent page view inside `TabView(.page)` that loads its own high-res image from cache/vault
+/// so swiping left and right between photographs is always smooth and immediate.
+private struct SwipeablePhotoPageView: View {
+    let photo: CapturedPhoto
+    @Bindable var viewModel: PhotoDetailViewModel
+    let hapticsEnabled: Bool
+    let onSingleTap: @MainActor () -> Void
+
+    var body: some View {
+        let isCurrent = (photo.id == viewModel.currentPhotoID)
+        let pageData = viewModel.processedDataCache[photo.id] ?? (isCurrent ? viewModel.processedImageData : nil)
+
+        BeforeAfterSplitView(
+            processedImageData: pageData,
+            originalImageData: isCurrent ? viewModel.originalImageData : nil,
+            isSplitModeActive: false,
+            hapticsEnabled: hapticsEnabled,
+            onSingleTap: onSingleTap
+        )
+        .task(id: photo.id) {
+            await viewModel.ensureProcessedDataLoaded(for: photo)
+        }
+    }
+}
+
 // MARK: - Archival EXIF, Camera Stock & Storage Sheet
 
 private struct PhotoInfoSheet: View {
@@ -327,6 +435,7 @@ private struct PhotoInfoSheet: View {
     let processedBytes: Int64
     let originalBytes: Int64
     let cameraProfile: CameraProfile?
+    var language: AppLanguage = .english
     let onRemoveOriginalOnly: () -> Void
     let onShootWithCamera: (CameraProfile) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -336,46 +445,45 @@ private struct PhotoInfoSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: GrainySpacing.lg) {
                     EditorialSectionHeader(
-                        kicker: "FRAME METADATA · EXIF",
+                        kicker: L10n.t("FRAME METADATA · EXIF", vi: "THÔNG SỐ ẢNH · EXIF", language: language),
                         title: photo.cameraDisplayName,
                         trailingLabel: photo.aspectRatio.displayLabel,
                         isDark: true
                     )
 
-                    infoBlock(title: "CAMERA, FILM & RECIPE", rows: [
-                        ("Camera", photo.cameraDisplayName),
-                        ("Film Stock", photo.filmStockName ?? "Camera Native"),
-                        ("Film Simulation", photo.simulationName ?? "—"),
-                        ("Recipe", photo.recipeName ?? "Baseline"),
-                        ("Date", photo.createdAt.formatted(date: .abbreviated, time: .shortened)),
-                        ("Resolution", "\(photo.pixelWidth) × \(photo.pixelHeight) px")
+                    infoBlock(title: L10n.t("CAMERA, FILM & RECIPE", vi: "MÁY ẢNH, PHIM & CÔNG THỨC", language: language), rows: [
+                        (L10n.t("Camera", vi: "Máy ảnh", language: language), photo.cameraDisplayName),
+                        (L10n.t("Film Stock", vi: "Cuộn phim", language: language), photo.filmStockName ?? L10n.t("Camera Native", vi: "Mặc định máy", language: language)),
+                        (L10n.t("Film Simulation", vi: "Giả lập màu", language: language), photo.simulationName ?? "—"),
+                        (L10n.t("Recipe", vi: "Công thức", language: language), photo.recipeName ?? L10n.t("Baseline", vi: "Mặc định", language: language)),
+                        (L10n.t("Date", vi: "Ngày chụp", language: language), photo.createdAt.formatted(date: .abbreviated, time: .shortened)),
+                        (L10n.t("Resolution", vi: "Độ phân giải", language: language), "\(photo.pixelWidth) × \(photo.pixelHeight) px")
                     ])
 
-                    infoBlock(title: "EXPOSURE & OPTICS", rows: [
-                        ("Focal Length", photo.exif.focalLengthMM.map { String(format: "%.0f mm", $0) } ?? "—"),
-                        ("Aperture", photo.exif.apertureFNumber.map { String(format: "f/%.1f", $0) } ?? "—"),
+                    infoBlock(title: L10n.t("EXPOSURE & OPTICS", vi: "PHƠI SÁNG & QUANG HỌC", language: language), rows: [
+                        (L10n.t("Focal Length", vi: "Tiêu cự", language: language), photo.exif.focalLengthMM.map { String(format: "%.0f mm", $0) } ?? "—"),
+                        (L10n.t("Aperture", vi: "Khẩu độ", language: language), photo.exif.apertureFNumber.map { String(format: "f/%.1f", $0) } ?? "—"),
                         ("ISO", photo.exif.iso.map { "\($0)" } ?? "—"),
-                        ("Shutter Speed", photo.exif.shutterSpeedDescription ?? "—"),
-                        ("Flash", photo.exif.flashFired ? "Fired" : "Did Not Fire")
+                        (L10n.t("Shutter Speed", vi: "Tốc độ màn trập", language: language), photo.exif.shutterSpeedDescription ?? "—"),
+                        ("Flash", photo.exif.flashFired ? L10n.t("Fired", vi: "Có bật", language: language) : L10n.t("Off", vi: "Tắt", language: language))
                     ])
 
-                    infoBlock(title: "VAULT ASSET MANAGEMENT", rows: [
-                        ("Simulated Render", formatBytes(processedBytes)),
-                        ("Untouched Original", photo.originalRelativePath != nil ? formatBytes(originalBytes) : "Not Stored")
+                    infoBlock(title: L10n.t("VAULT STORAGE", vi: "DUNG LƯỢNG LƯU TRỮ", language: language), rows: [
+                        (L10n.t("Simulated Render", vi: "Ảnh đã tráng màu", language: language), formatBytes(processedBytes)),
+                        (L10n.t("Untouched Original", vi: "Ảnh gốc nguyên bản", language: language), photo.originalRelativePath != nil ? formatBytes(originalBytes) : L10n.t("Not Stored", vi: "Không lưu", language: language))
                     ])
 
                     if let cameraProfile {
                         Button {
                             onShootWithCamera(cameraProfile)
                         } label: {
-                            Text("SHOOT WITH \(cameraProfile.displayName)")
-                                .font(GrainyTypography.cameraPlate)
-                                .tracking(1.0)
+                            Text(L10n.t("SHOOT WITH \(cameraProfile.displayName)", vi: "CHỤP VỚI \(cameraProfile.displayName)", language: language))
+                                .font(GrainyTypography.primaryAction)
                                 .foregroundStyle(GrainyColors.charcoalPrimary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
                                 .background(GrainyColors.ivoryPrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                                .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -385,15 +493,13 @@ private struct PhotoInfoSheet: View {
                             onRemoveOriginalOnly()
                             dismiss()
                         } label: {
-                            Text("REMOVE ORIGINAL COPY ONLY (KEEP SIMULATED)")
-                                .font(GrainyTypography.instrumentSmall)
-                                .tracking(0.8)
+                            Text(L10n.t("Remove Original Copy Only", vi: "Chỉ xóa bản gốc (giữ ảnh màu)", language: language))
+                                .font(.system(size: 12.5, weight: .medium, design: .default))
                                 .foregroundStyle(GrainyColors.safelightCrimson)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 11)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
-                                        .strokeBorder(GrainyColors.safelightCrimson.opacity(0.5), lineWidth: 0.75)
+                                    Capsule().strokeBorder(GrainyColors.safelightCrimson.opacity(0.5), lineWidth: 0.75)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -401,10 +507,10 @@ private struct PhotoInfoSheet: View {
                 }
                 .padding(GrainySpacing.lg)
             }
-            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+            .background(GrainyColors.warmBlack.ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(L10n.t("Done", vi: "Xong", language: language)) { dismiss() }
                         .foregroundStyle(GrainyColors.meterAmber)
                 }
             }
@@ -416,7 +522,6 @@ private struct PhotoInfoSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(GrainyTypography.sectionKicker)
-                .tracking(1.2)
                 .foregroundStyle(GrainyColors.meterAmber)
 
             VStack(spacing: 0) {
@@ -428,7 +533,6 @@ private struct PhotoInfoSheet: View {
                         Spacer()
                         Text(row.1)
                             .font(GrainyTypography.instrumentReadout)
-                            .monospacedDigit()
                             .foregroundStyle(GrainyColors.ivoryPrimary)
                     }
                     .padding(.vertical, 10)
@@ -439,7 +543,7 @@ private struct PhotoInfoSheet: View {
                     }
                 }
             }
-            .background(GrainyColors.charcoalElevated)
+            .background(GrainyColors.darkGraphite)
             .overlay(
                 RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
                     .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
@@ -467,7 +571,7 @@ private struct AlbumPickerSheet: View {
                     TextField("New album title...", text: $newAlbumName)
                         .font(GrainyTypography.uiBody)
                         .padding(10)
-                        .background(GrainyColors.charcoalElevated)
+                        .background(GrainyColors.darkGraphite)
                         .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
 
                     Button("Create") {
@@ -510,7 +614,7 @@ private struct AlbumPickerSheet: View {
                                             .foregroundStyle(isMember ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
                                     }
                                     .padding(12)
-                                    .background(GrainyColors.charcoalElevated)
+                                    .background(GrainyColors.darkGraphite)
                                     .overlay(
                                         RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
                                             .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)
@@ -526,7 +630,7 @@ private struct AlbumPickerSheet: View {
                 Spacer()
             }
             .padding(GrainySpacing.lg)
-            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
+            .background(GrainyColors.warmBlack.ignoresSafeArea())
             .navigationTitle("Add to Albums")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -544,19 +648,24 @@ private struct AlbumPickerSheet: View {
 
 private struct PhotoExportSheet: View {
     @Bindable var viewModel: PhotoDetailViewModel
+    var language: AppLanguage = .english
     let onOpenPaywall: (PaywallContext) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: GrainySpacing.md) {
-                Text("EXIF metadata and Display P3 color profiles are preserved on every export.")
-                    .font(GrainyTypography.uiCaption)
-                    .foregroundStyle(GrainyColors.etchedSilver)
+                Text(L10n.t(
+                    "EXIF metadata and Display P3 color profiles are preserved on every export.",
+                    vi: "Thông số EXIF và không gian màu Display P3 luôn được giữ nguyên khi xuất ảnh.",
+                    language: language
+                ))
+                .font(GrainyTypography.uiCaption)
+                .foregroundStyle(GrainyColors.etchedSilver)
 
                 exportRow(
-                    title: "Standard Export to Photos",
-                    subtitle: "Crisp 2400px Display P3 · Included in Free Tier",
+                    title: L10n.t("Standard Export to Photos", vi: "Lưu chuẩn vào Thư viện Ảnh", language: language),
+                    subtitle: L10n.t("Crisp 2400px Display P3 · Included in Free Tier", vi: "Sắc nét 2400px Display P3 · Gói Miễn phí", language: language),
                     isLocked: false
                 ) {
                     Task {
@@ -566,8 +675,8 @@ private struct PhotoExportSheet: View {
                 }
 
                 exportRow(
-                    title: "Full Native Resolution to Photos",
-                    subtitle: "Untouched 12MP–48MP sensor dimensions · GRAINY Pro",
+                    title: L10n.t("Full Native Resolution to Photos", vi: "Lưu độ phân giải gốc vào Ảnh", language: language),
+                    subtitle: L10n.t("Untouched 12MP–48MP sensor dimensions · GRAINY Pro", vi: "Giữ nguyên độ phân giải cảm biến 12MP–48MP · GRAINY Pro", language: language),
                     isLocked: !viewModel.subscriptionState.isProActive
                 ) {
                     if !viewModel.subscriptionState.isProActive {
@@ -582,8 +691,8 @@ private struct PhotoExportSheet: View {
 
                 if viewModel.hasOriginalCopy {
                     exportRow(
-                        title: "Export Untouched Original",
-                        subtitle: "Raw unsimulated camera capture from vault",
+                        title: L10n.t("Export Untouched Original", vi: "Lưu ảnh gốc chưa chỉnh màu", language: language),
+                        subtitle: L10n.t("Raw unsimulated camera capture from vault", vi: "Bản chụp nguyên bản từ cảm biến", language: language),
                         isLocked: false
                     ) {
                         Task {
@@ -597,27 +706,26 @@ private struct PhotoExportSheet: View {
                     ShareLink(item: shareURL) {
                         HStack {
                             Image(systemName: "square.and.arrow.up")
-                            Text("OPEN SYSTEM SHARE SHEET")
-                                .font(GrainyTypography.cameraPlate)
-                                .tracking(1.0)
+                            Text(L10n.t("SHARE PHOTOGRAPH", vi: "CHIA SẺ ẢNH", language: language))
+                                .font(GrainyTypography.primaryAction)
                         }
                         .foregroundStyle(GrainyColors.charcoalPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(GrainyColors.ivoryPrimary)
-                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.controlRadius))
+                        .clipShape(Capsule())
                     }
                 }
 
                 Spacer()
             }
             .padding(GrainySpacing.lg)
-            .background(GrainyColors.charcoalPrimary.ignoresSafeArea())
-            .navigationTitle("Export Photograph")
+            .background(GrainyColors.warmBlack.ignoresSafeArea())
+            .navigationTitle(L10n.t("Export Photograph", vi: "Xuất ảnh", language: language))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { dismiss() }
+                    Button(L10n.t("Close", vi: "Đóng", language: language)) { dismiss() }
                         .foregroundStyle(GrainyColors.meterAmber)
                 }
             }
@@ -641,7 +749,7 @@ private struct PhotoExportSheet: View {
                     .foregroundStyle(isLocked ? GrainyColors.etchedSilver : GrainyColors.meterAmber)
             }
             .padding(14)
-            .background(GrainyColors.charcoalElevated)
+            .background(GrainyColors.darkGraphite)
             .overlay(
                 RoundedRectangle(cornerRadius: GrainySpacing.controlRadius)
                     .strokeBorder(GrainyColors.hairlineDark, lineWidth: 0.75)

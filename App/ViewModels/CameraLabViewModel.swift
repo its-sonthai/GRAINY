@@ -1,4 +1,5 @@
 import Foundation
+import GrainyCamera
 import GrainyCore
 import Observation
 
@@ -44,6 +45,10 @@ public final class CameraLabViewModel {
     public var previewScene: CalibrationSceneKind = .goldenHour
     public var isSplitCompareActive: Bool = false
 
+    public let liveFrameStore: LiveFrameStore?
+    public let isLiveCameraAvailable: Bool
+    public var isLiveCameraMode: Bool
+
     public private(set) var targetPhoto: CapturedPhoto? = nil
     public private(set) var sourceImageData: Data? = nil
     public private(set) var originalPreviewData: Data? = nil
@@ -61,11 +66,15 @@ public final class CameraLabViewModel {
     public var statusMessage: String? = nil
 
     private var previewRenderTask: Task<Void, Never>? = nil
+    private var priorLiveSnapshot: (profile: CameraProfile?, stock: FilmStock?, recipe: CameraRecipe?, isNormalMode: Bool)? = nil
+    private var didCommitRecipeToCamera: Bool = false
 
     public init(
         baseCamera: CameraProfile,
         initialRecipe: CameraRecipe? = nil,
         targetPhoto: CapturedPhoto? = nil,
+        liveFrameStore: LiveFrameStore? = nil,
+        isLiveCameraAvailable: Bool = false,
         catalogService: any CameraCatalogServicing,
         previewRenderer: (any CameraPreviewRendering)?,
         simulationService: any ImageSimulationServicing,
@@ -83,6 +92,9 @@ public final class CameraLabViewModel {
         self.photoStore = photoStore
         self.entitlementService = entitlementService
         self.analyticsService = analyticsService
+        self.liveFrameStore = liveFrameStore
+        self.isLiveCameraAvailable = isLiveCameraAvailable
+        self.isLiveCameraMode = (liveFrameStore != nil && isLiveCameraAvailable && targetPhoto == nil)
 
         self.availableCameras = catalogService.allProfiles()
         self.selectedBaseCamera = baseCamera
@@ -129,15 +141,60 @@ public final class CameraLabViewModel {
         subscriptionState = await entitlementService.currentState()
         reloadSavedRecipes()
 
+        if let store = liveFrameStore, priorLiveSnapshot == nil {
+            let snap = store.snapshot()
+            priorLiveSnapshot = (snap.activeProfile, snap.activeFilmStock, snap.activeRecipe, snap.isNormalMode)
+        }
+        syncLiveCameraPreviewIfNeeded()
+
         if let targetPhoto, let originalPath = targetPhoto.originalRelativePath {
             sourceImageData = await photoVault.loadData(for: originalPath)
+        } else if sourceImageData == nil, let renderer = previewRenderer {
+            // Load curated online sample photo for the selected lighting scene (offline fallback automatic).
+            if let onlineData = await OnlineSamplePhotoService.shared.photoData(for: previewScene) {
+                renderer.setCustomScenePhotoData(onlineData, for: previewScene)
+            }
         }
 
         await refreshOriginalAndSimulatedPreviews()
     }
 
+    public func markCommittedToCamera() {
+        didCommitRecipeToCamera = true
+    }
+
+    public func setLiveCameraMode(_ enabled: Bool) {
+        guard liveFrameStore != nil && isLiveCameraAvailable && targetPhoto == nil else {
+            isLiveCameraMode = false
+            return
+        }
+        isLiveCameraMode = enabled
+        if enabled {
+            isSplitCompareActive = false
+            syncLiveCameraPreviewIfNeeded()
+        } else {
+            schedulePreviewRender(immediate: true)
+        }
+    }
+
     public func onDisappear() {
         previewRenderTask?.cancel()
+        if !didCommitRecipeToCamera, let store = liveFrameStore, let prior = priorLiveSnapshot {
+            store.updateNormalMode(prior.isNormalMode)
+            if let profile = prior.profile {
+                store.updateActiveProfile(profile)
+            }
+            store.updateActiveFilmStock(prior.stock)
+            store.updateActiveRecipe(prior.recipe)
+        }
+    }
+
+    private func syncLiveCameraPreviewIfNeeded() {
+        guard let store = liveFrameStore, isLiveCameraMode else { return }
+        store.updateNormalMode(false)
+        store.updateActiveProfile(selectedBaseCamera)
+        store.updateActiveFilmStock(nil)
+        store.updateActiveRecipe(draftRecipe)
     }
 
     // MARK: - Base Camera, Film Simulation & Parameter Editing
@@ -227,11 +284,19 @@ public final class CameraLabViewModel {
     public func selectPreviewScene(_ scene: CalibrationSceneKind) {
         previewScene = scene
         sourceImageData = nil
-        Task { await refreshOriginalAndSimulatedPreviews() }
+        isLiveCameraMode = false
+        Task {
+            if let renderer = previewRenderer,
+               let onlineData = await OnlineSamplePhotoService.shared.photoData(for: scene) {
+                renderer.setCustomScenePhotoData(onlineData, for: scene)
+            }
+            await refreshOriginalAndSimulatedPreviews()
+        }
     }
 
     public func loadImportedPhotoData(_ data: Data) {
         sourceImageData = data
+        isLiveCameraMode = false
         Task { await refreshOriginalAndSimulatedPreviews() }
     }
 
@@ -492,6 +557,7 @@ public final class CameraLabViewModel {
     }
 
     private func schedulePreviewRender(immediate: Bool = false) {
+        syncLiveCameraPreviewIfNeeded()
         previewRenderTask?.cancel()
         guard let renderer = previewRenderer else { return }
 

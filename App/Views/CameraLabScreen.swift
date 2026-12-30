@@ -1,4 +1,5 @@
 import Foundation
+import GrainyCamera
 import GrainyCore
 import GrainyUI
 import PhotosUI
@@ -84,6 +85,9 @@ struct CameraLabScreen: View {
                     HStack(spacing: 14) {
                         Button {
                             GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                            if viewModel.isLiveCameraMode {
+                                viewModel.setLiveCameraMode(false)
+                            }
                             viewModel.isSplitCompareActive.toggle()
                         } label: {
                             Image(systemName: "rectangle.lefthalf.inset.filled.arrow.left")
@@ -177,29 +181,88 @@ struct CameraLabScreen: View {
     // MARK: - 1. Dominant Preview Area & Dedicated Below-Preview Scene Selector
 
     private var previewAndSceneSection: some View {
-        VStack(spacing: 12) {
-            // Unobstructed 4:3 live GPU preview viewport with clean rounded framing
-            BeforeAfterSplitView(
-                processedImageData: viewModel.simulatedPreviewData ?? viewModel.originalPreviewData,
-                originalImageData: viewModel.originalPreviewData,
-                isSplitModeActive: viewModel.isSplitCompareActive,
-                hapticsEnabled: hapticsEnabled
-            )
+        let canUseLiveCam = (viewModel.liveFrameStore != nil && viewModel.isLiveCameraAvailable && viewModel.targetPhoto == nil)
+
+        return VStack(spacing: 12) {
+            // Unobstructed 4:3 live camera OR graded sample viewport with clean rounded framing
+            ZStack {
+                if viewModel.isLiveCameraMode, let store = viewModel.liveFrameStore {
+                    #if canImport(UIKit)
+                    MetalCameraPreviewView(frameStore: store)
+                        .allowsHitTesting(false)
+                    #else
+                    GrainyColors.darkGraphite
+                    #endif
+                } else {
+                    BeforeAfterSplitView(
+                        processedImageData: viewModel.simulatedPreviewData ?? viewModel.originalPreviewData,
+                        originalImageData: viewModel.originalPreviewData,
+                        isSplitModeActive: viewModel.isSplitCompareActive,
+                        hapticsEnabled: hapticsEnabled
+                    )
+                }
+            }
             .aspectRatio(4.0 / 3.0, contentMode: .fit)
             .frame(maxWidth: .infinity)
-            .frame(maxHeight: 252)
+            .frame(maxHeight: 248)
             .background(GrainyColors.darkGraphite)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(alignment: .topLeading) {
+                if viewModel.isLiveCameraMode {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(GrainyColors.safelightCrimson)
+                            .frame(width: 6, height: 6)
+                        Text(L10n.t("LIVE CAM", vi: "CAM TRỰC TIẾP", language: language))
+                            .font(.system(size: 10, weight: .semibold, design: .default))
+                            .foregroundStyle(GrainyColors.warmWhite)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Color.black.opacity(0.62))
+                    .clipShape(Capsule())
+                    .padding(10)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if canUseLiveCam {
+                    HStack(spacing: 4) {
+                        previewModeChip(
+                            title: L10n.t("Live", vi: "Cam thật", language: language),
+                            active: viewModel.isLiveCameraMode
+                        ) {
+                            GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                viewModel.setLiveCameraMode(true)
+                            }
+                        }
+
+                        previewModeChip(
+                            title: L10n.t("Sample", vi: "Ảnh mẫu", language: language),
+                            active: !viewModel.isLiveCameraMode
+                        ) {
+                            GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                viewModel.setLiveCameraMode(false)
+                            }
+                        }
+                    }
+                    .padding(3)
+                    .background(Color.black.opacity(0.64))
+                    .clipShape(Capsule())
+                    .padding(8)
+                }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
             )
             .padding(.horizontal, 16)
 
-            // Scene selector placed cleanly outside the preview image
-            if viewModel.targetPhoto == nil && viewModel.sourceImageData == nil {
+            // Scene selector placed cleanly outside the preview image (visible in Sample mode or when switching scenes)
+            if viewModel.targetPhoto == nil && viewModel.sourceImageData == nil && !viewModel.isLiveCameraMode {
                 sceneSelectorStrip
-            } else if viewModel.targetPhoto == nil && viewModel.sourceImageData != nil {
+            } else if viewModel.targetPhoto == nil && viewModel.sourceImageData != nil && !viewModel.isLiveCameraMode {
                 HStack(spacing: 10) {
                     Text(L10n.t("Custom preview photo", vi: "Ảnh mẫu tùy chọn", language: language))
                         .font(GrainyTypography.uiCaption)
@@ -224,6 +287,19 @@ struct CameraLabScreen: View {
                 .padding(.horizontal, 16)
             }
         }
+    }
+
+    private func previewModeChip(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10.5, weight: active ? .semibold : .medium, design: .default))
+                .foregroundStyle(active ? GrainyColors.warmBlack : GrainyColors.warmWhite.opacity(0.86))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
+                .background(active ? GrainyColors.warmWhite : Color.clear)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private var sceneSelectorStrip: some View {
@@ -979,6 +1055,7 @@ struct CameraLabScreen: View {
 
             Button {
                 GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
+                viewModel.markCommittedToCamera()
                 onUseRecipeInCamera(viewModel.draftRecipe)
                 dismiss()
             } label: {

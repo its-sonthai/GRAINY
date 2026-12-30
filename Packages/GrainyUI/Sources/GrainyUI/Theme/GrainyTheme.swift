@@ -73,9 +73,10 @@ public enum GrainyTypography {
     public static let uiCaption = Font.system(size: 12, weight: .regular, design: .default)
     public static let primaryAction = Font.system(size: 14, weight: .semibold, design: .default)
 
-    // Strictly for numerical values & technical ASCII readouts (ISO, Kelvin, EV, WB shift, focal length)
-    public static let instrumentReadout = Font.system(size: 12, weight: .medium, design: .monospaced)
-    public static let instrumentSmall = Font.system(size: 10.5, weight: .medium, design: .monospaced)
+    // SF Pro with tabular fixed-width digits: aligns ISO/Kelvin/EV/WB readouts cleanly
+    // while guaranteeing 100% native Vietnamese Unicode diacritic rendering with zero fallback.
+    public static let instrumentReadout = Font.system(size: 12, weight: .medium, design: .default).monospacedDigit()
+    public static let instrumentSmall = Font.system(size: 10.5, weight: .medium, design: .default).monospacedDigit()
 }
 
 public enum GrainySpacing {

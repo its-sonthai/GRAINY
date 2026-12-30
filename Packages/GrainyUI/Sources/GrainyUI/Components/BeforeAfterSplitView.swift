@@ -102,10 +102,9 @@ public struct BeforeAfterSplitView: View {
                                     }
                                 }
                         )
-                        .simultaneousGesture(
+                        .gesture(
                             DragGesture(minimumDistance: 8)
                                 .onChanged { value in
-                                    guard zoomScale > 1.05 else { return }
                                     let maxX = size.width * (zoomScale - 1.0) * 0.5
                                     let maxY = size.height * (zoomScale - 1.0) * 0.5
                                     let nextX = min(max(basePanOffset.width + value.translation.width, -maxX), maxX)
@@ -114,7 +113,10 @@ public struct BeforeAfterSplitView: View {
                                 }
                                 .onEnded { _ in
                                     basePanOffset = panOffset
-                                }
+                                },
+                            // CRITICAL: Disable pan DragGesture completely when unzoomed (zoomScale <= 1.05)
+                            // so TabView(.page) receives 100% native horizontal swipe gestures between photos!
+                            including: zoomScale > 1.05 ? .all : .none
                         )
                         .onTapGesture(count: 2) {
                             withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
@@ -133,8 +135,8 @@ public struct BeforeAfterSplitView: View {
                             onSingleTap()
                         }
                         .onLongPressGesture(
-                            minimumDuration: 0.22,
-                            maximumDistance: 16,
+                            minimumDuration: 0.35,
+                            maximumDistance: 8,
                             perform: {},
                             onPressingChanged: { pressing in
                                 guard hasOriginal else { return }

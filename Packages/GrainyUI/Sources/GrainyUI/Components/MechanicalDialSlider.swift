@@ -46,62 +46,79 @@ public struct MechanicalDialSlider: View {
 
                 Spacer()
 
-                Text(formattedValue)
-                    .font(GrainyTypography.instrumentReadout)
-                    .monospacedDigit()
-                    .foregroundStyle(isDefault ? (isDark ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary) : GrainyColors.meterAmber)
-            }
-
-            GeometryReader { proxy in
-                let width = max(proxy.size.width, 1)
-                let progress = normalizedProgress
-                let tickCount = 29
-
-                ZStack(alignment: .leading) {
-                    HStack(spacing: 0) {
-                        ForEach(0..<tickCount, id: \.self) { index in
-                            let isMajor = index % 4 == 0
-                            Rectangle()
-                                .fill((isDark ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary).opacity(isMajor ? 0.36 : 0.14))
-                                .frame(width: 1, height: isMajor ? 13 : 7)
-                            if index < tickCount - 1 {
-                                Spacer(minLength: 0)
-                            }
+                HStack(spacing: 6) {
+                    if !isDefault {
+                        Button {
+                            value = defaultValue
+                            GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
+                        } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(GrainyColors.etchedSilver)
+                                .frame(width: 22, height: 22)
+                                .background(GrainyColors.darkGraphite)
+                                .clipShape(Circle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Reset \(title)")
                     }
 
-                    // Active warm amber vernier needle
-                    Capsule()
-                        .fill(GrainyColors.meterAmber)
-                        .frame(width: 2.5, height: 22)
-                        .offset(x: CGFloat(progress) * (width - 2.5))
-                }
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { gesture in
-                            let fraction = min(max(Double(gesture.location.x / width), 0.0), 1.0)
-                            let raw = range.lowerBound + fraction * (range.upperBound - range.lowerBound)
-                            let snapped = (raw / step).rounded() * step
-                            let clamped = min(max(snapped, range.lowerBound), range.upperBound)
-                            let tickIndex = Int((clamped / step).rounded())
-                            if tickIndex != lastTickIndex {
-                                lastTickIndex = tickIndex
-                                GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                            }
-                            value = clamped
-                        }
-                        .onEnded { _ in
-                            lastTickIndex = nil
-                        }
-                )
-                .onTapGesture(count: 2) {
-                    value = defaultValue
-                    GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
+                    Text(formattedValue)
+                        .font(GrainyTypography.instrumentReadout)
+                        .monospacedDigit()
+                        .foregroundStyle(isDefault ? (isDark ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary) : GrainyColors.meterAmber)
                 }
             }
-            .frame(height: 26)
+
+            // Visual Leica/Fujifilm vernier scale underneath + native UIKit-backed SwiftUI Slider on top.
+            // Native Slider negotiates horizontal scrubbing vs vertical ScrollView panning cleanly
+            // so touching a slider never blocks scrolling down through settings.
+            ZStack {
+                GeometryReader { proxy in
+                    let width = max(proxy.size.width, 1)
+                    let progress = normalizedProgress
+                    let tickCount = 29
+                    let thumbRadius: CGFloat = 12
+                    let usableWidth = max(width - thumbRadius * 2, 1)
+                    let needleX = thumbRadius + CGFloat(progress) * usableWidth
+
+                    ZStack(alignment: .leading) {
+                        HStack(spacing: 0) {
+                            ForEach(0..<tickCount, id: \.self) { index in
+                                let isMajor = index % 4 == 0
+                                Rectangle()
+                                    .fill((isDark ? GrainyColors.ivoryPrimary : GrainyColors.inkPrimary).opacity(isMajor ? 0.38 : 0.15))
+                                    .frame(width: 1, height: isMajor ? 14 : 7)
+                                if index < tickCount - 1 {
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, thumbRadius)
+
+                        // Active warm amber vernier needle
+                        Capsule()
+                            .fill(GrainyColors.meterAmber)
+                            .frame(width: 3, height: 22)
+                            .shadow(color: GrainyColors.meterAmber.opacity(0.45), radius: 3)
+                            .offset(x: needleX - 1.5)
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+                .allowsHitTesting(false)
+
+                Slider(value: $value, in: range, step: step)
+                    .tint(.clear)
+                    .opacity(0.025)
+                    .onChange(of: value) { _, newValue in
+                        let tickIndex = Int((newValue / max(step, 0.001)).rounded())
+                        if tickIndex != lastTickIndex {
+                            lastTickIndex = tickIndex
+                            GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                        }
+                    }
+            }
+            .frame(height: 32)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)

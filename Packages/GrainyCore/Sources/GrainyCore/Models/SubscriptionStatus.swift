@@ -459,6 +459,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var lastSelectedCameraID: String?
     public var lastSelectedFilmStockID: String?
     public var lastSelectedSimulationRaw: String?
+    public var testProUnlocked: Bool
 
     public init(
         saveOriginalPhotos: Bool = true,
@@ -488,7 +489,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         language: AppLanguage = .english,
         lastSelectedCameraID: String? = nil,
         lastSelectedFilmStockID: String? = nil,
-        lastSelectedSimulationRaw: String? = nil
+        lastSelectedSimulationRaw: String? = nil,
+        testProUnlocked: Bool = true
     ) {
         self.saveOriginalPhotos = saveOriginalPhotos
         self.exportFormat = exportFormat
@@ -518,6 +520,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.lastSelectedCameraID = lastSelectedCameraID
         self.lastSelectedFilmStockID = lastSelectedFilmStockID
         self.lastSelectedSimulationRaw = lastSelectedSimulationRaw
+        self.testProUnlocked = testProUnlocked
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -549,6 +552,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case lastSelectedCameraID
         case lastSelectedFilmStockID
         case lastSelectedSimulationRaw
+        case testProUnlocked
     }
 
     public init(from decoder: any Decoder) throws {
@@ -581,5 +585,6 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.lastSelectedCameraID = try container.decodeIfPresent(String.self, forKey: .lastSelectedCameraID)
         self.lastSelectedFilmStockID = try container.decodeIfPresent(String.self, forKey: .lastSelectedFilmStockID)
         self.lastSelectedSimulationRaw = try container.decodeIfPresent(String.self, forKey: .lastSelectedSimulationRaw)
+        self.testProUnlocked = try container.decodeIfPresent(Bool.self, forKey: .testProUnlocked) ?? true
     }
 }

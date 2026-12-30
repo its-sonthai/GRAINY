@@ -323,4 +323,122 @@ final class Phase13DazzUpgradesTests: XCTestCase {
         XCTAssertEqual(container.router.selectedTab, .camera)
         XCTAssertTrue(container.cameraViewModel.isCameraLabPresented)
     }
+
+    // MARK: - Phase 14: Pro Test Mode, Live Camera Recipe Sync & Swipeable Gallery Paging
+
+    @MainActor
+    func testTestingEntitlementServiceUnlocksAllProAndTogglesCleanly() async throws {
+        let suiteName = "com.grainy.tests.protest.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settingsStore = AppSettingsStore(userDefaults: defaults)
+
+        XCTAssertTrue(settingsStore.settings.testProUnlocked, "Test Pro Mode defaults ON for device testing.")
+        let service = TestingEntitlementService(settingsStore: settingsStore)
+
+        let unlocked = await service.currentState()
+        XCTAssertTrue(unlocked.isProActive)
+        XCTAssertTrue(unlocked.canExportFullResolution)
+        XCTAssertTrue(unlocked.canUseBlindFilmRoll)
+        for cam in BuiltInCameraProfiles.fullCollection {
+            XCTAssertTrue(unlocked.canAccess(cam.accessTier))
+        }
+        for stock in BuiltInFilmStocks.allStocks {
+            XCTAssertTrue(unlocked.canAccessFilmStock(stock))
+        }
+
+        // Toggle OFF -> reverts cleanly to free
+        settingsStore.settings.testProUnlocked = false
+        let freeState = await service.currentState()
+        XCTAssertFalse(freeState.isProActive)
+
+        // Calling purchase() in Test Mode re-unlocks Pro immediately
+        let outcome = try await service.purchase(productID: "com.grainycamera.pro.annual")
+        if case .purchased(let state) = outcome {
+            XCTAssertTrue(state.isProActive)
+        } else {
+            XCTFail("Expected .purchased in Test Mode")
+        }
+        XCTAssertTrue(settingsStore.settings.testProUnlocked)
+    }
+
+    @MainActor
+    func testCameraLabLiveFrameStoreSyncsInRealTimeAndRestoresOnCancel() async {
+        let frameStore = LiveFrameStore()
+        frameStore.updateActiveProfile(BuiltInCameraProfiles.milkAndCream)
+        frameStore.updateActiveFilmStock(BuiltInFilmStocks.portra400)
+        frameStore.updateNormalMode(false)
+
+        let labVM = CameraLabViewModel(
+            baseCamera: BuiltInCameraProfiles.x100Vintage,
+            liveFrameStore: frameStore,
+            isLiveCameraAvailable: true,
+            catalogService: CameraCatalogRepository(),
+            previewRenderer: nil,
+            simulationService: PassThroughSimulationService(),
+            recipeStore: nil,
+            photoVault: PhotoFileVault.makeDefault(),
+            photoStore: nil,
+            entitlementService: Phase1EntitlementService(),
+            analyticsService: LocalAnalyticsService(isEnabled: false)
+        )
+
+        XCTAssertTrue(labVM.isLiveCameraMode)
+        await labVM.onAppear()
+
+        // Tweaking a parameter immediately pushes the updated recipe straight into LiveFrameStore
+        labVM.updateParameter { $0.contrast = 1.35 }
+        let liveSnap = frameStore.snapshot()
+        XCTAssertEqual(liveSnap.activeProfile?.id, ExtendedCameraID.x100Vintage)
+        XCTAssertEqual(liveSnap.activeRecipe?.contrast ?? 0, 1.35, accuracy: 0.001)
+
+        // Dismissing without committing restores the main camera's previous profile & film stock
+        labVM.onDisappear()
+        let restored = frameStore.snapshot()
+        XCTAssertEqual(restored.activeProfile?.id, LaunchCameraID.milkAndCream)
+        XCTAssertEqual(restored.activeFilmStock?.id, BuiltInFilmStocks.portra400.id)
+        XCTAssertNil(restored.activeRecipe)
+    }
+
+    @MainActor
+    func testPhotoDetailViewModelPreloadsAdjacentPagesForSmoothSwipePaging() async throws {
+        let engine = try requireEngine()
+        let tempVaultURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GrainySwipeVault-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempVaultURL) }
+        let vault = PhotoFileVault(baseDirectory: tempVaultURL)
+
+        var savedPhotos: [CapturedPhoto] = []
+        for idx in 0..<3 {
+            let img = try makeSolidDisplayP3Image(r: 0.2 + CGFloat(idx) * 0.25, g: 0.4, b: 0.6, width: 120, height: 120)
+            let data = try encodeJPEG(img, using: engine.ciContext)
+            let payload = CapturedPhotoPayload(data: data, fileExtension: "jpg", pixelWidth: 120, pixelHeight: 120, exif: PhotoEXIFSummary())
+            let saved = try await vault.persistCapture(
+                originalPayload: payload,
+                processedPayload: payload,
+                camera: BuiltInCameraProfiles.x100Vintage,
+                recipe: nil,
+                aspectRatio: .threeByTwo,
+                saveOriginal: true
+            )
+            savedPhotos.append(saved)
+        }
+
+        let detailVM = PhotoDetailViewModel(
+            photos: savedPhotos,
+            initialPhotoID: savedPhotos[1].id,
+            photoVault: vault,
+            photoStore: nil,
+            photoExporter: PhotoLibraryExporter(),
+            catalogService: CameraCatalogRepository(),
+            entitlementService: Phase1EntitlementService(),
+            analyticsService: LocalAnalyticsService(isEnabled: false)
+        )
+
+        await detailVM.loadCurrentPhotoDetails()
+        // Center photo AND both immediate left/right neighbors must be preloaded in cache for instant swiping
+        XCTAssertNotNil(detailVM.processedDataCache[savedPhotos[0].id])
+        XCTAssertNotNil(detailVM.processedDataCache[savedPhotos[1].id])
+        XCTAssertNotNil(detailVM.processedDataCache[savedPhotos[2].id])
+    }
 }

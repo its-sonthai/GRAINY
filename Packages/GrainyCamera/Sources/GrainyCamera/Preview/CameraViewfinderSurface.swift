@@ -275,7 +275,7 @@ public struct CameraViewfinderSurface: View {
     private func countdownOverlay(seconds: Int) -> some View {
         VStack(spacing: 14) {
             Text("\(seconds)")
-                .font(.system(size: 72, weight: .light, design: .serif))
+                .font(.system(size: 72, weight: .light, design: .default))
                 .monospacedDigit()
                 .foregroundStyle(GrainyColors.ivoryPrimary)
                 .shadow(color: GrainyColors.charcoalPrimary.opacity(0.65), radius: 10)

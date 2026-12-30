@@ -22,6 +22,7 @@ struct ProfileScreen: View {
     var onSelectActiveLUT: (ImportedCubeLUT?) -> Void = { _ in }
     var onLUTStrengthChanged: (Float) -> Void = { _ in }
     var onDeleteImportedLUT: (ImportedCubeLUT) -> Void = { _ in }
+    var onTestProModeChanged: (Bool) -> Void = { _ in }
 
     @State private var activeLabRecipe: CameraRecipe? = nil
     @State private var isLabPresented: Bool = false
@@ -479,6 +480,16 @@ struct ProfileScreen: View {
                     .frame(width: 168)
                 }
                 .padding(.vertical, 12)
+
+                hairline
+
+                preferenceToggle(
+                    title: L10n.t("Premium Test Mode (Unlock All Pro)", vi: "Chế độ Test Pro (Mở khóa toàn bộ)", language: lang),
+                    isOn: Binding(
+                        get: { store.settings.testProUnlocked },
+                        set: { onTestProModeChanged($0) }
+                    )
+                )
 
                 hairline
 

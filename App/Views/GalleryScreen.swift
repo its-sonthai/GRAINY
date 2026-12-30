@@ -80,9 +80,14 @@ struct GalleryScreen: View {
                         if let summary = viewModel.storageSummary, summary.totalBytes > 0 {
                             storageFooter(summary)
                                 .padding(.horizontal, 18)
-                                .padding(.bottom, 24)
+                                .padding(.bottom, viewModel.isSelectionMode ? 88 : 24)
                         }
                     }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if viewModel.isSelectionMode {
+                    batchSelectionActionBar
                 }
             }
             .background(GrainyColors.warmBlack.ignoresSafeArea())
@@ -147,25 +152,44 @@ struct GalleryScreen: View {
         }
     }
 
-    // MARK: - Minimal Gallery Header & Contact Sheet Switcher
+    // MARK: - Dazz Cam-Inspired Minimal Gallery Header, Multi-Select & Contact Sheet Switcher
 
     private var minimalGalleryHeader: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.t("Gallery", vi: "Thư viện", language: language))
-                    .font(.system(size: 24, weight: .light))
+                    .font(.system(size: 24, weight: .semibold, design: .default))
                     .foregroundStyle(GrainyColors.warmWhite)
 
-                Text(L10n.t("\(photoEntities.count) FRAMES", vi: "\(photoEntities.count) TẤM", language: language))
-                    .font(GrainyTypography.instrumentSmall)
-                    .monospacedDigit()
-                    .foregroundStyle(GrainyColors.mutedSilver)
+                Text(L10n.t("\(photoEntities.count) photos", vi: "\(photoEntities.count) ảnh", language: language))
+                    .font(.system(size: 12, weight: .regular, design: .default).monospacedDigit())
+                    .foregroundStyle(GrainyColors.etchedSilver)
             }
 
             Spacer()
 
+            if !filteredPhotos.isEmpty && viewModel.selectedFilter != .filmRolls && viewModel.selectedFilter != .albums {
+                Button {
+                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        viewModel.toggleSelectionMode()
+                    }
+                } label: {
+                    Text(viewModel.isSelectionMode
+                        ? L10n.t("Cancel", vi: "Hủy", language: language)
+                        : L10n.t("Select", vi: "Chọn", language: language))
+                        .font(.system(size: 12, weight: .medium, design: .default))
+                        .foregroundStyle(viewModel.isSelectionMode ? GrainyColors.warmBlack : GrainyColors.warmWhite)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(viewModel.isSelectionMode ? GrainyColors.warmWhite : GrainyColors.darkGraphite)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
             // Optional 35mm Contact Sheet toggle
-            if viewModel.selectedFilter == .all || viewModel.selectedFilter == .favorites {
+            if (viewModel.selectedFilter == .all || viewModel.selectedFilter == .favorites) && !viewModel.isSelectionMode {
                 Button {
                     GrainyHaptics.dialTick(enabled: hapticsEnabled)
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -174,15 +198,16 @@ struct GalleryScreen: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: viewModel.isContactSheetMode ? "square.grid.3x3" : "film")
-                            .font(.system(size: 12, weight: .regular))
-                        Text(viewModel.isContactSheetMode ? "GRID" : "CONTACT SHEET")
-                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                            .tracking(0.6)
+                            .font(.system(size: 12, weight: .medium))
+                        Text(viewModel.isContactSheetMode
+                            ? L10n.t("Grid", vi: "Lưới", language: language)
+                            : L10n.t("35mm", vi: "Phim 35mm", language: language))
+                            .font(.system(size: 11.5, weight: .medium, design: .default))
                     }
-                    .foregroundStyle(viewModel.isContactSheetMode ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(GrainyColors.darkGraphite)
+                    .foregroundStyle(viewModel.isContactSheetMode ? GrainyColors.warmBlack : GrainyColors.etchedSilver)
+                    .padding(.horizontal, 11)
+                    .frame(height: 30)
+                    .background(viewModel.isContactSheetMode ? GrainyColors.meterAmber : GrainyColors.darkGraphite)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -191,6 +216,70 @@ struct GalleryScreen: View {
         .padding(.horizontal, 18)
         .padding(.top, 12)
         .padding(.bottom, 10)
+    }
+
+    private var batchSelectionActionBar: some View {
+        let count = viewModel.selectedPhotoIDs.count
+        return HStack(spacing: 12) {
+            Button {
+                GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                viewModel.selectAllPhotos(filteredPhotos)
+            } label: {
+                Text(L10n.t("All", vi: "Chọn hết", language: language))
+                    .font(.system(size: 12.5, weight: .medium, design: .default))
+                    .foregroundStyle(GrainyColors.warmWhite)
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                    .background(GrainyColors.darkGraphite)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                GrainyHaptics.cameraSwitch(enabled: hapticsEnabled)
+                Task { await viewModel.batchExportSelected(from: filteredPhotos) }
+            } label: {
+                HStack(spacing: 6) {
+                    if viewModel.isBatchProcessing {
+                        ProgressView().tint(GrainyColors.warmBlack).scaleEffect(0.8)
+                    } else {
+                        Image(systemName: "arrow.down.to.line")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    Text(L10n.t("Save (\(count))", vi: "Lưu (\(count))", language: language))
+                        .font(.system(size: 13, weight: .semibold, design: .default).monospacedDigit())
+                }
+                .foregroundStyle(GrainyColors.warmBlack)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(count > 0 ? GrainyColors.warmWhite : GrainyColors.mutedSilver.opacity(0.4))
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(count == 0 || viewModel.isBatchProcessing)
+
+            Button {
+                GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                Task { await viewModel.batchDeleteSelected(from: filteredPhotos) }
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(count > 0 ? GrainyColors.safelightCrimson : GrainyColors.mutedSilver)
+                    .frame(width: 40, height: 40)
+                    .background(GrainyColors.darkGraphite)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(count == 0 || viewModel.isBatchProcessing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(
+            GrainyColors.charcoalPrimary
+                .overlay(alignment: .top) {
+                    Rectangle().fill(GrainyColors.hairlineSubtle).frame(height: 0.5)
+                }
+        )
     }
 
     private var filterStrip: some View {
@@ -223,7 +312,7 @@ struct GalleryScreen: View {
         }
     }
 
-    // MARK: - Edge-to-Edge Photographic Grid
+    // MARK: - Dazz Cam-Style Edge-to-Edge Photographic Grid
 
     private func edgeToEdgePhotoGrid(photos: [CapturedPhoto]) -> some View {
         let columns = [
@@ -234,42 +323,100 @@ struct GalleryScreen: View {
 
         return LazyVGrid(columns: columns, spacing: 2) {
             ForEach(photos) { photo in
+                let isSelected = viewModel.selectedPhotoIDs.contains(photo.id)
+                let shortBadge = shortCameraBadge(for: photo)
+
                 Button {
-                    openViewer(photos: photos, initialPhotoID: photo.id)
-                } label: {
-                    VaultThumbnailView(
-                        relativePath: photo.thumbnailRelativePath,
-                        fallbackLabel: "",
-                        photoVault: photoVault
-                    )
-                    .aspectRatio(1.0, contentMode: .fill)
-                    .clipped()
-                    .overlay(alignment: .topTrailing) {
-                        if photo.isFavorite {
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(GrainyColors.warmWhite)
-                                .shadow(color: Color.black.opacity(0.6), radius: 2)
-                                .padding(6)
-                        }
+                    if viewModel.isSelectionMode {
+                        GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                        viewModel.togglePhotoSelection(photo.id)
+                    } else {
+                        openViewer(photos: photos, initialPhotoID: photo.id)
                     }
+                } label: {
+                    Color.clear
+                        .aspectRatio(0.86, contentMode: .fit)
+                        .overlay {
+                            VaultThumbnailView(
+                                relativePath: photo.thumbnailRelativePath,
+                                fallbackLabel: "",
+                                photoVault: photoVault
+                            )
+                        }
+                        .clipped()
+                        .overlay(
+                            LinearGradient(
+                                colors: [Color.clear, Color.clear, Color.black.opacity(0.48)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay(alignment: .bottomLeading) {
+                            Text(shortBadge)
+                                .font(.system(size: 9, weight: .semibold, design: .default))
+                                .foregroundStyle(GrainyColors.warmWhite.opacity(0.92))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
+                                .background(Color.black.opacity(0.55))
+                                .clipShape(Capsule())
+                                .padding(5)
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            if viewModel.isSelectionMode {
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 18, weight: .medium))
+                                    .foregroundStyle(isSelected ? GrainyColors.meterAmber : GrainyColors.warmWhite.opacity(0.85))
+                                    .shadow(color: Color.black.opacity(0.65), radius: 2)
+                                    .padding(6)
+                            } else if photo.isFavorite {
+                                Image(systemName: "heart.fill")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(GrainyColors.warmWhite)
+                                    .shadow(color: Color.black.opacity(0.6), radius: 2)
+                                    .padding(6)
+                            }
+                        }
+                        .overlay {
+                            if viewModel.isSelectionMode && isSelected {
+                                Rectangle()
+                                    .strokeBorder(GrainyColors.meterAmber, lineWidth: 2)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
                     Button {
                         viewModel.toggleFavorite(photo)
                     } label: {
-                        Label(photo.isFavorite ? "Remove Favorite" : "Favorite", systemImage: photo.isFavorite ? "heart.slash" : "heart")
+                        Label(
+                            photo.isFavorite
+                                ? L10n.t("Remove Favorite", vi: "Bỏ yêu thích", language: language)
+                                : L10n.t("Favorite", vi: "Yêu thích", language: language),
+                            systemImage: photo.isFavorite ? "heart.slash" : "heart"
+                        )
                     }
 
                     Button(role: .destructive) {
                         Task { await viewModel.deletePhoto(photo) }
                     } label: {
-                        Label("Delete Photograph", systemImage: "trash")
+                        Label(L10n.t("Delete Photograph", vi: "Xóa ảnh", language: language), systemImage: "trash")
                     }
                 }
             }
         }
+    }
+
+    private func shortCameraBadge(for photo: CapturedPhoto) -> String {
+        if photo.simulationName == "Normal (Neutral)" {
+            return "NORMAL"
+        }
+        if let stock = photo.filmStockName, !stock.isEmpty {
+            return String(stock.prefix(10))
+        }
+        if let profile = viewModel.cameraProfile(for: photo.cameraID) {
+            return profile.experience.filmStockCode
+        }
+        return String(photo.cameraDisplayName.prefix(10))
     }
 
     // MARK: - 35mm Film Negative Contact Sheet Mode

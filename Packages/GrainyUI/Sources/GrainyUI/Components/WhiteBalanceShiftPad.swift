@@ -129,22 +129,51 @@ public struct WhiteBalanceShiftPad: View {
                 )
                 .position(x: originX + size * 0.5, y: originY + size * 0.5)
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let localX = min(max((value.location.x - originX) / max(size, 1), 0), 1)
-                            let localY = min(max((value.location.y - originY) / max(size, 1), 0), 1)
-                            let nextR = Int((localX * 18.0 - 9.0).rounded())
-                            let nextB = Int((9.0 - localY * 18.0).rounded())
-                            if nextR != redShift || nextB != blueShift {
-                                GrainyHaptics.dialTick(enabled: hapticsEnabled)
-                                redShift = min(max(nextR, -9), 9)
-                                blueShift = min(max(nextB, -9), 9)
-                            }
-                        }
-                )
+                // Use SpatialTapGesture so vertical ScrollView scrolling over the WB pad is never blocked.
+                .onTapGesture { location in
+                    let localX = min(max((location.x - originX) / max(size, 1), 0), 1)
+                    let localY = min(max((location.y - originY) / max(size, 1), 0), 1)
+                    let nextR = Int((localX * 18.0 - 9.0).rounded())
+                    let nextB = Int((9.0 - localY * 18.0).rounded())
+                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                    redShift = min(max(nextR, -9), 9)
+                    blueShift = min(max(nextB, -9), 9)
+                }
             }
             .frame(height: 148)
+
+            // Fine 1-step tactile nudges (never interfere with ScrollView)
+            HStack(spacing: 8) {
+                nudgeButton("C -1") {
+                    redShift = max(-9, redShift - 1)
+                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                }
+                nudgeButton("R +1") {
+                    redShift = min(9, redShift + 1)
+                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                }
+                nudgeButton("Y -1") {
+                    blueShift = max(-9, blueShift - 1)
+                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                }
+                nudgeButton("B +1") {
+                    blueShift = min(9, blueShift + 1)
+                    GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                }
+            }
         }
+    }
+
+    private func nudgeButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(GrainyTypography.instrumentSmall)
+                .foregroundStyle(GrainyColors.warmWhite.opacity(0.88))
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+                .background(GrainyColors.darkGraphite)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
