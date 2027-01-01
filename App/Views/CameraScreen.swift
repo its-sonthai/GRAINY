@@ -72,7 +72,7 @@ struct CameraScreen: View {
 
                 if let instantPrint = viewModel.developingInstantPrint {
                     PolaroidDevelopingCardOverlay(
-                        print: instantPrint,
+                        instantPrint: instantPrint,
                         hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
                         language: lang,
                         onOpenGallery: {
@@ -1299,7 +1299,7 @@ struct CameraScreen: View {
 /// chemically develops from dark milky emulsion into a vibrant photograph over 3.2 seconds.
 /// Tap once while developing to accelerate development; tap when developed to inspect in Gallery.
 private struct PolaroidDevelopingCardOverlay: View {
-    let print: CameraViewModel.DevelopingInstantPrint
+    let instantPrint: CameraViewModel.DevelopingInstantPrint
     let hapticsEnabled: Bool
     let language: AppLanguage
     let onOpenGallery: () -> Void
@@ -1341,9 +1341,9 @@ private struct PolaroidDevelopingCardOverlay: View {
                 .clipped()
 
                 HStack {
-                    Text(print.cameraName)
+                    Text(instantPrint.cameraName)
                         .font(.system(size: 10.5, weight: .semibold, design: .default))
-                        .foregroundStyle(print.frameStyle.isDarkBorder ? GrainyColors.warmWhite.opacity(0.8) : GrainyColors.warmBlack.opacity(0.72))
+                        .foregroundStyle(instantPrint.frameStyle.isDarkBorder ? GrainyColors.warmWhite.opacity(0.8) : GrainyColors.warmBlack.opacity(0.72))
                     Spacer()
                     Text(isDeveloped
                         ? L10n.t("READY", vi: "HOÀN TẤT", language: language)
@@ -1356,7 +1356,7 @@ private struct PolaroidDevelopingCardOverlay: View {
             }
             .padding(.top, 12)
             .padding(.horizontal, 12)
-            .background(GrainyColors.fromHex(print.frameStyle.borderHex))
+            .background(GrainyColors.fromHex(instantPrint.frameStyle.borderHex))
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .shadow(color: Color.black.opacity(0.65), radius: 22, y: 12)
             .offset(y: isEjected ? 0 : 120)
@@ -1394,9 +1394,9 @@ private struct PolaroidDevelopingCardOverlay: View {
             .clipShape(Capsule())
         }
         .padding(.bottom, 58)
-        .task(id: print.id) {
+        .task(id: instantPrint.id) {
             #if canImport(UIKit)
-            let rawData = print.imageData
+            let rawData = instantPrint.imageData
             decodedImage = await Task.detached(priority: .userInitiated) {
                 UIImage(data: rawData)
             }.value

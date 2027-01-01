@@ -776,10 +776,10 @@ kernel void grainy_lens_optics_kernel(
             float3 s3 = inTex.sample(linearSampler, baseSample + diagB * dist).rgb;
             float3 s4 = inTex.sample(linearSampler, baseSample - diagB * dist).rgb;
 
-            float w1 = smoothstep(0.72f, 1.05f, dot(s1, kP3Luma));
-            float w2 = smoothstep(0.72f, 1.05f, dot(s2, kP3Luma));
-            float w3 = smoothstep(0.72f, 1.05f, dot(s3, kP3Luma));
-            float w4 = smoothstep(0.72f, 1.05f, dot(s4, kP3Luma));
+            float w1 = smoothstep(0.55f, 0.92f, dot(s1, kP3Luma));
+            float w2 = smoothstep(0.55f, 0.92f, dot(s2, kP3Luma));
+            float w3 = smoothstep(0.55f, 0.92f, dot(s3, kP3Luma));
+            float w4 = smoothstep(0.55f, 0.92f, dot(s4, kP3Luma));
 
             starAccum += (s1 * w1 + s2 * w2 + s3 * w3 + s4 * w4) * (falloff * 0.14f) * prismTint;
         }

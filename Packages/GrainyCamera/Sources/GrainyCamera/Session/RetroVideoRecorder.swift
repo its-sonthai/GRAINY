@@ -65,14 +65,15 @@ public final class RetroVideoRecorder: @unchecked Sendable {
                     let evenH = max(320, (height / 2) * 2)
                     let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
 
+                    let compressionProps: [String: Any] = [
+                        AVVideoAverageBitRateKey: 12_000_000,
+                        AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
+                    ]
                     let videoSettings: [String: Any] = [
                         AVVideoCodecKey: AVVideoCodecType.h264,
                         AVVideoWidthKey: evenW,
                         AVVideoHeightKey: evenH,
-                        AVVideoCompressionPropertiesKey: [
-                            AVVideoAverageBitRateKey: 12_000_000,
-                            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
-                        ]
+                        AVVideoCompressionPropertiesKey: compressionProps
                     ]
                     let input = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
                     input.expectsMediaDataInRealTime = true
@@ -81,7 +82,7 @@ public final class RetroVideoRecorder: @unchecked Sendable {
                         kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
                         kCVPixelBufferWidthKey as String: evenW,
                         kCVPixelBufferHeightKey as String: evenH,
-                        kCVPixelBufferIOSurfacePropertiesKey as String: [:]
+                        kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()
                     ]
                     let adaptor = AVAssetWriterInputPixelBufferAdaptor(
                         assetWriterInput: input,
@@ -164,7 +165,7 @@ public final class RetroVideoRecorder: @unchecked Sendable {
                 bounds: targetBounds,
                 colorSpace: displayP3
             )
-            adaptor.append(pixelBuffer, withPresentationTime: presentationTime)
+            _ = adaptor.append(pixelBuffer, withPresentationTime: presentationTime)
         }
     }
 
@@ -175,7 +176,7 @@ public final class RetroVideoRecorder: @unchecked Sendable {
             writerQueue.async { [self] in
                 guard let writer = state.writer,
                       let input = state.input,
-                      let outputURL = state.outputURL else {
+                      state.outputURL != nil else {
                     state = RecordingState()
                     continuation.resume(throwing: GrainyError.photoCaptureFailed(reason: "No active video recording."))
                     return

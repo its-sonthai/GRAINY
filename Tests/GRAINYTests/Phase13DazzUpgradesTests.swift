@@ -466,7 +466,7 @@ final class Phase13DazzUpgradesTests: XCTestCase {
         ctx.setFillColor(CGColor(srgbRed: 0.04, green: 0.04, blue: 0.05, alpha: 1.0))
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
         ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.99, blue: 0.96, alpha: 1.0))
-        ctx.fillEllipse(in: CGRect(x: 74, y: 74, width: 12, height: 12))
+        ctx.fillEllipse(in: CGRect(x: 68, y: 68, width: 24, height: 24))
         guard let cg = ctx.makeImage() else {
             XCTFail("Failed to build specular test CGImage")
             return
@@ -499,13 +499,18 @@ final class Phase13DazzUpgradesTests: XCTestCase {
             .appendingPathComponent("GrainyDblExp-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempVaultURL) }
 
+        let suiteName = "com.grainy.tests.dblexp.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let vm = CameraViewModel(
             catalogService: CameraCatalogRepository(),
             cameraService: mockCamera,
             simulationService: engine,
             photoVault: PhotoFileVault(baseDirectory: tempVaultURL),
             entitlementService: Phase1EntitlementService(),
-            analyticsService: LocalAnalyticsService(isEnabled: false)
+            analyticsService: LocalAnalyticsService(isEnabled: false),
+            settingsStore: AppSettingsStore(userDefaults: defaults)
         )
         await vm.onCameraAppear()
 

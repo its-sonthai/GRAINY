@@ -392,7 +392,7 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
         case .standard: 0.0
         case .fisheyeCircular: 0.0
         case .fisheyeWide: 0.18
-        case .starlight: 0.04
+        case .starlight: 0.0
         case .dreamGlow: 0.06
         case .ndFilter: 0.06
         case .vintageGlass: 0.20
