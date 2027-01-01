@@ -81,6 +81,8 @@ public protocol CameraCaptureServicing: Sendable {
     func updateCustomLUT(fileURL: URL?, strength: Float) async
     func updateNormalMode(_ isNormalMode: Bool) async
     func capturePhoto(_ request: PhotoCaptureRequest) async throws -> CapturedPhotoPayload
+    func startVideoRecording() async throws
+    func stopVideoRecording() async throws -> URL
 }
 
 public extension CameraCaptureServicing {
@@ -90,6 +92,12 @@ public extension CameraCaptureServicing {
     func updateActiveLensAttachment(_ lens: OpticalLensAttachment) async {}
     func updateCustomLUT(fileURL: URL?, strength: Float) async {}
     func updateNormalMode(_ isNormalMode: Bool) async {}
+    func startVideoRecording() async throws {
+        throw GrainyError.cameraHardwareUnavailable
+    }
+    func stopVideoRecording() async throws -> URL {
+        throw GrainyError.cameraHardwareUnavailable
+    }
 }
 
 /// Optional per-capture optical, physical print framing, watermark, and 3D `.cube` LUT modifiers.
@@ -159,9 +167,23 @@ public protocol ImageSimulationServicing: Sendable {
         options: CaptureRenderOptions,
         isNormalMode: Bool
     ) async throws -> CapturedPhotoPayload
+
+    /// Composites two raw sensor frames into an authentic film Double Exposure payload before creative film grading.
+    func blendDoubleExposure(
+        firstFrame: CapturedPhotoPayload,
+        secondFrame: CapturedPhotoPayload,
+        blendMode: DoubleExposureBlendMode
+    ) async throws -> CapturedPhotoPayload
 }
 
 public extension ImageSimulationServicing {
+    func blendDoubleExposure(
+        firstFrame: CapturedPhotoPayload,
+        secondFrame: CapturedPhotoPayload,
+        blendMode: DoubleExposureBlendMode
+    ) async throws -> CapturedPhotoPayload {
+        secondFrame
+    }
     func renderNormalFinalPhoto(
         from original: CapturedPhotoPayload,
         aspectRatio: AspectRatioPreset,
@@ -364,6 +386,9 @@ public protocol PhotoLibraryExporting: Sendable {
         photoFileURL: URL,
         pairedMovieURL: URL
     ) async throws
+    func exportVideoToLibrary(
+        videoURL: URL
+    ) async throws
     func exportImageDataToLibrary(
         _ data: Data,
         fileExtension: String
@@ -383,6 +408,10 @@ public protocol PhotoLibraryExporting: Sendable {
 public extension PhotoLibraryExporting {
     func exportLivePhotoToLibrary(photoFileURL: URL, pairedMovieURL: URL) async throws {
         try await exportPhotoToLibrary(fileURL: photoFileURL, variant: .processedFullResolution)
+    }
+
+    func exportVideoToLibrary(videoURL: URL) async throws {
+        throw GrainyError.photoExportFailed(reason: "Video export unavailable.")
     }
 }
 

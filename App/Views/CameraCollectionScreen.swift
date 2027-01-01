@@ -368,6 +368,43 @@ struct CameraCollectionScreen: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .padding(.horizontal, 28)
+
+                // Live GPU Real-Photo Lookbook Swatch right inside the Camera Hero Stage
+                if let sampleData = calibrationViewModel.simulatedImagesByCameraID[profile.id] {
+                    #if canImport(UIKit)
+                    if let uiImg = UIImage(data: sampleData) {
+                        HStack(spacing: 10) {
+                            Image(uiImage: uiImg)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 78, height: 52)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.t("COLOR SIGNATURE", vi: "CHẤT MÀU ĐẶC TRƯNG", language: language))
+                                    .font(.system(size: 9.5, weight: .semibold, design: .default))
+                                    .foregroundStyle(GrainyColors.meterAmber)
+                                Text("\(Int(profile.colorScience.whiteBalanceKelvin))K · \(profile.experience.filmStockCode) · \(profile.framing.defaultAspectRatio.displayLabel)")
+                                    .font(.system(size: 11.5, weight: .medium, design: .default).monospacedDigit())
+                                    .foregroundStyle(GrainyColors.warmWhite)
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(GrainyColors.darkGraphite.opacity(0.9))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.horizontal, 24)
+                        .padding(.top, 4)
+                    }
+                    #endif
+                }
             }
 
             // Primary Tactile Shooting Action + Subtle Catalogue Details Link

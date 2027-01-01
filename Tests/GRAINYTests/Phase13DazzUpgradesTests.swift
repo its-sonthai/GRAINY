@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import CoreVideo
 import Foundation
 @testable import GRAINY
 import GrainyCamera
@@ -440,5 +441,139 @@ final class Phase13DazzUpgradesTests: XCTestCase {
         XCTAssertNotNil(detailVM.processedDataCache[savedPhotos[0].id])
         XCTAssertNotNil(detailVM.processedDataCache[savedPhotos[1].id])
         XCTAssertNotNil(detailVM.processedDataCache[savedPhotos[2].id])
+    }
+
+    // MARK: - Phase 15: Starlight GPU Flare, Double Exposure, Live Histogram, Video Mode & Polaroid Eject
+
+    func testStarlight4PointCrossFilterCreatesDiagonalSpecularRaysOnMetalGPU() throws {
+        let engine = try requireEngine()
+
+        // Create a dark frame with a bright central specular streetlight point
+        let size = 160
+        let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: size * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            XCTFail("Failed to build CGContext")
+            return
+        }
+        ctx.setFillColor(CGColor(srgbRed: 0.04, green: 0.04, blue: 0.05, alpha: 1.0))
+        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.99, blue: 0.96, alpha: 1.0))
+        ctx.fillEllipse(in: CGRect(x: 74, y: 74, width: 12, height: 12))
+        guard let cg = ctx.makeImage() else {
+            XCTFail("Failed to build specular test CGImage")
+            return
+        }
+        let source = CIImage(cgImage: cg)
+
+        let stdOut = engine.renderImage(source, profile: BuiltInCameraProfiles.x100Vintage, lensAttachment: .standard, mode: .fullResolution, seed: 3.0)
+        let starOut = engine.renderImage(source, profile: BuiltInCameraProfiles.x100Vintage, lensAttachment: .starlight, mode: .fullResolution, seed: 3.0)
+
+        let stdMetrics = CameraPreviewRenderer.analyzeMetrics(of: stdOut, using: engine.ciContext)
+        let starMetrics = CameraPreviewRenderer.analyzeMetrics(of: starOut, using: engine.ciContext)
+        XCTAssertGreaterThan(starMetrics.meanR + starMetrics.meanG + starMetrics.meanB, stdMetrics.meanR + stdMetrics.meanG + stdMetrics.meanB, "Starlight filter must add luminous 4-point specular streaks around bright highlights.")
+    }
+
+    @MainActor
+    func testDoubleExposureTwoFrameCaptureBlendsAndPolaroidInstantPrintEjects() async throws {
+        let engine = try requireEngine()
+        let img1 = try makeSolidDisplayP3Image(r: 0.70, g: 0.25, b: 0.20, width: 240, height: 180)
+        let data1 = try encodeJPEG(img1, using: engine.ciContext)
+        let samplePayload = CapturedPhotoPayload(
+            data: data1,
+            fileExtension: "jpg",
+            pixelWidth: 240,
+            pixelHeight: 180,
+            exif: PhotoEXIFSummary(iso: 200, shutterSpeedDescription: "1/250", flashFired: false)
+        )
+
+        let mockCamera = MockCameraCaptureService(samplePayload: samplePayload)
+        let tempVaultURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GrainyDblExp-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempVaultURL) }
+
+        let vm = CameraViewModel(
+            catalogService: CameraCatalogRepository(),
+            cameraService: mockCamera,
+            simulationService: engine,
+            photoVault: PhotoFileVault(baseDirectory: tempVaultURL),
+            entitlementService: Phase1EntitlementService(),
+            analyticsService: LocalAnalyticsService(isEnabled: false)
+        )
+        await vm.onCameraAppear()
+
+        // Enable Double Exposure + Polaroid Frame
+        vm.selectInstantFrame(.classicWhite)
+        vm.toggleDoubleExposure()
+        XCTAssertTrue(vm.isDoubleExposureEnabled)
+
+        // Frame 1: held as live ghost overlay, no final photo persisted yet
+        await vm.performPhotoCapture()
+        XCTAssertNotNil(vm.doubleExposureFirstFrame)
+        XCTAssertNotNil(vm.doubleExposureGhostData)
+        XCTAssertNil(vm.lastCapturedPhoto)
+
+        // Frame 2: composites with Frame 1, renders with Polaroid frame, persists & triggers Polaroid developing card
+        await vm.performPhotoCapture()
+        XCTAssertNil(vm.doubleExposureFirstFrame)
+        XCTAssertNil(vm.doubleExposureGhostData)
+        XCTAssertNotNil(vm.lastCapturedPhoto)
+        XCTAssertNotNil(vm.developingInstantPrint)
+        XCTAssertEqual(vm.developingInstantPrint?.frameStyle, .classicWhite)
+
+        // Retro Video Mode: start & stop cleanly via mock hardware
+        vm.selectCaptureMediaMode(.video)
+        XCTAssertEqual(vm.captureMediaMode, .video)
+        XCTAssertFalse(vm.isDoubleExposureEnabled)
+        await vm.toggleVideoRecording()
+        XCTAssertTrue(vm.isRecordingVideo)
+        await vm.toggleVideoRecording()
+        XCTAssertFalse(vm.isRecordingVideo)
+        XCTAssertNotNil(vm.lastRecordedVideoURL)
+        if let url = vm.lastRecordedVideoURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    func testFastLiveHistogramPopulatesShadowAndHighlightBinsAccurately() {
+        var pixelBuffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            64,
+            64,
+            kCVPixelFormatType_32BGRA,
+            nil,
+            &pixelBuffer
+        )
+        XCTAssertEqual(status, kCVReturnSuccess)
+        guard let buffer = pixelBuffer else { return }
+
+        CVPixelBufferLockBaseAddress(buffer, [])
+        if let base = CVPixelBufferGetBaseAddress(buffer) {
+            let bpr = CVPixelBufferGetBytesPerRow(buffer)
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+            for y in 0..<64 {
+                for x in 0..<64 {
+                    let off = y * bpr + x * 4
+                    ptr[off] = 240
+                    ptr[off + 1] = 240
+                    ptr[off + 2] = 240
+                    ptr[off + 3] = 255
+                }
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+
+        let bins = LiveFrameStore.computeFastHistogram(from: buffer)
+        XCTAssertEqual(bins.count, 24)
+        XCTAssertEqual(bins[22], 1.0, accuracy: 0.01, "Bright 240/255 frame must peak in highlight bin 22.")
+        XCTAssertEqual(bins[0], 0.0, accuracy: 0.01, "Bright frame must have zero shadow bin count.")
     }
 }

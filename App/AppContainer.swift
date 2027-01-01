@@ -206,6 +206,7 @@ public final class AppContainer {
             simulationService: resolvedSimulationService,
             photoVault: photoVault,
             photoStore: photoStore,
+            photoExporter: photoExporter,
             recipeStore: recipeStore,
             rollStore: rollStore,
             entitlementService: resolvedEntitlements,

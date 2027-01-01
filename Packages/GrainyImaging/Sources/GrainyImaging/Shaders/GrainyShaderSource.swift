@@ -138,6 +138,7 @@ struct LensOpticsUniforms {
     float lightLeakSeed;
     int fisheyeMode;           // 0 = off, 1 = circular equidistant fisheye, 2 = full-frame wide fisheye
     float barrelDistortion;    // Brown-Conrady k1 radial distortion
+    float starlightIntensity;  // 0.0 ... 1.0 4-point cross-screen diffraction star filter
 };
 
 struct GrainNoiseUniforms {
@@ -753,6 +754,38 @@ kernel void grainy_lens_optics_kernel(
         float3 leakColor = float3(u.lightLeakR, u.lightLeakG, u.lightLeakB);
         float3 headroomAtten = clamp(1.0f - rgb * 0.65f, 0.15f, 1.0f);
         rgb += leakColor * (leakMask * 0.40f) * headroomAtten;
+    }
+
+    // 6. 4-Point Optical Starlight Cross-Screen Diffraction Filter on specular highlights
+    if (u.starlightIntensity > 0.01f) {
+        float shortEdge = min(u.fullWidth, u.fullHeight);
+        float maxArmPx = clamp(shortEdge * 0.036f, 4.0f, 36.0f);
+        float2 diagA = float2(0.70710678f, 0.70710678f);
+        float2 diagB = float2(0.70710678f, -0.70710678f);
+        float3 starAccum = float3(0.0f);
+
+        for (int step = 1; step <= 6; ++step) {
+            float t = float(step) / 6.0f;
+            float dist = t * maxArmPx;
+            float falloff = pow(1.0f - t * 0.85f, 1.85f);
+            // Subtle optical diffraction rainbow shimmer along ray tips
+            float3 prismTint = float3(1.06f, 0.98f + 0.06f * sin(t * 4.2f), 1.08f + 0.08f * t);
+
+            float3 s1 = inTex.sample(linearSampler, baseSample + diagA * dist).rgb;
+            float3 s2 = inTex.sample(linearSampler, baseSample - diagA * dist).rgb;
+            float3 s3 = inTex.sample(linearSampler, baseSample + diagB * dist).rgb;
+            float3 s4 = inTex.sample(linearSampler, baseSample - diagB * dist).rgb;
+
+            float w1 = smoothstep(0.72f, 1.05f, dot(s1, kP3Luma));
+            float w2 = smoothstep(0.72f, 1.05f, dot(s2, kP3Luma));
+            float w3 = smoothstep(0.72f, 1.05f, dot(s3, kP3Luma));
+            float w4 = smoothstep(0.72f, 1.05f, dot(s4, kP3Luma));
+
+            starAccum += (s1 * w1 + s2 * w2 + s3 * w3 + s4 * w4) * (falloff * 0.14f) * prismTint;
+        }
+
+        float3 starHeadroom = clamp(1.0f - rgb * 0.55f, 0.18f, 1.0f);
+        rgb += starAccum * (clamp(u.starlightIntensity, 0.0f, 1.0f) * 0.72f) * starHeadroom;
     }
 
     rgb *= fisheyeEdgeMask;

@@ -3,6 +3,10 @@ import GrainyCore
 import GrainyUI
 import SwiftUI
 
+#if canImport(UIKit)
+import UIKit
+#endif
+
 /// Interactive camera viewfinder encapsulating the live Metal preview surface, camera-specific optical overlays,
 /// live date-stamp parity, tap-to-focus reticle, pinch-to-zoom gesture, shutter curtain, and timer countdown.
 public struct CameraViewfinderSurface: View {
@@ -20,6 +24,12 @@ public struct CameraViewfinderSurface: View {
     private let maxZoomFactor: Double
     private let showFramelines: Bool
     private let showCompositionGrid: Bool
+    private let showHorizonLevel: Bool
+    private let showLiveHistogram: Bool
+    private let hapticsEnabled: Bool
+    private let isRecordingVideo: Bool
+    private let recordingDurationSeconds: Int
+    private let doubleExposureGhostData: Data?
     private let shutterAnimationID: Int
     private let useFlashStrobeOnShutter: Bool
     private let isFilmAdvancing: Bool
@@ -35,6 +45,9 @@ public struct CameraViewfinderSurface: View {
     @State private var focusFadeTask: Task<Void, Never>? = nil
     @State private var pinchStartZoom: Double? = nil
     @State private var shutterCurtainOpacity: Double = 0.0
+    #if canImport(UIKit)
+    @State private var decodedGhostImage: UIImage? = nil
+    #endif
 
     public init(
         frameStore: LiveFrameStore?,
@@ -51,6 +64,12 @@ public struct CameraViewfinderSurface: View {
         maxZoomFactor: Double,
         showFramelines: Bool,
         showCompositionGrid: Bool = false,
+        showHorizonLevel: Bool = false,
+        showLiveHistogram: Bool = false,
+        hapticsEnabled: Bool = true,
+        isRecordingVideo: Bool = false,
+        recordingDurationSeconds: Int = 0,
+        doubleExposureGhostData: Data? = nil,
         shutterAnimationID: Int,
         useFlashStrobeOnShutter: Bool,
         isFilmAdvancing: Bool = false,
@@ -75,6 +94,12 @@ public struct CameraViewfinderSurface: View {
         self.maxZoomFactor = maxZoomFactor
         self.showFramelines = showFramelines
         self.showCompositionGrid = showCompositionGrid
+        self.showHorizonLevel = showHorizonLevel
+        self.showLiveHistogram = showLiveHistogram
+        self.hapticsEnabled = hapticsEnabled
+        self.isRecordingVideo = isRecordingVideo
+        self.recordingDurationSeconds = recordingDurationSeconds
+        self.doubleExposureGhostData = doubleExposureGhostData
         self.shutterAnimationID = shutterAnimationID
         self.useFlashStrobeOnShutter = useFlashStrobeOnShutter
         self.isFilmAdvancing = isFilmAdvancing
@@ -97,6 +122,19 @@ public struct CameraViewfinderSurface: View {
                     MetalCameraPreviewView(frameStore: frameStore)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
+
+                // Translucent Double Exposure Frame 1 ghost overlay for exact live alignment of Frame 2
+                if let ghost = decodedGhostImage {
+                    Image(uiImage: ghost)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .opacity(0.42)
+                        .blendMode(.screen)
+                        .allowsHitTesting(false)
+                }
                 #endif
 
                 if sessionState != .running {
@@ -106,6 +144,44 @@ public struct CameraViewfinderSurface: View {
                 if showCompositionGrid {
                     CompositionGridOverlay()
                         .allowsHitTesting(false)
+                }
+
+                if showHorizonLevel && sessionState == .running {
+                    HorizonLevelOverlayView(hapticsEnabled: hapticsEnabled)
+                }
+
+                if showLiveHistogram, let frameStore, sessionState == .running {
+                    VStack {
+                        HStack {
+                            LiveHistogramOverlayView(frameStore: frameStore)
+                                .padding(.leading, 10)
+                                .padding(.top, 10)
+                            Spacer()
+                        }
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                }
+
+                if isRecordingVideo {
+                    VStack {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(GrainyColors.safelightCrimson)
+                                .frame(width: 8, height: 8)
+                            Text(String(format: "REC %02d:%02d", recordingDurationSeconds / 60, recordingDurationSeconds % 60))
+                                .font(.system(size: 11.5, weight: .semibold, design: .default).monospacedDigit())
+                                .foregroundStyle(GrainyColors.warmWhite)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.68))
+                        .overlay(Capsule().strokeBorder(GrainyColors.safelightCrimson.opacity(0.55), lineWidth: 0.8))
+                        .clipShape(Capsule())
+                        .padding(.top, 10)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
                 }
 
                 if showFramelines {
@@ -229,6 +305,17 @@ public struct CameraViewfinderSurface: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: shutterAnimationID) { _, _ in
             runShutterAnimation()
+        }
+        .task(id: doubleExposureGhostData) {
+            #if canImport(UIKit)
+            if let data = doubleExposureGhostData {
+                decodedGhostImage = await Task.detached(priority: .userInitiated) {
+                    UIImage(data: data)
+                }.value
+            } else {
+                decodedGhostImage = nil
+            }
+            #endif
         }
         .onDisappear {
             focusFadeTask?.cancel()

@@ -16,6 +16,7 @@ public final class CameraViewModel {
     private let simulationService: any ImageSimulationServicing
     private let photoVault: any PhotoVaultServicing
     private let photoStore: (any PhotoRecordStoring)?
+    private let photoExporter: (any PhotoLibraryExporting)?
     private let recipeStore: (any RecipeRecordStoring)?
     private let rollStore: (any FilmRollRecordStoring)?
     private let entitlementService: any EntitlementServicing
@@ -49,10 +50,31 @@ public final class CameraViewModel {
     public private(set) var isFilmAdvancing: Bool = false
     public private(set) var isFlashCharging: Bool = false
     public private(set) var countdownRemaining: Int? = nil
+    public struct DevelopingInstantPrint: Identifiable, Equatable, Sendable {
+        public let id: UUID
+        public let photo: CapturedPhoto
+        public let imageData: Data
+        public let frameStyle: InstantFrameStyle
+        public let cameraName: String
+    }
+
     public private(set) var lastCapturedPhoto: CapturedPhoto? = nil
     public private(set) var lastCapturedThumbnailData: Data? = nil
     public private(set) var lastLivePhotoMovieURL: URL? = nil
+    public private(set) var lastRecordedVideoURL: URL? = nil
     public private(set) var isImportingPhoto: Bool = false
+
+    // Flagship Creative & Pro Modes: Double Exposure, Live-Graded Retro Video, Polaroid Eject & Pro HUD
+    public var captureMediaMode: CaptureMediaMode = .photo
+    public private(set) var isRecordingVideo: Bool = false
+    public private(set) var recordingDurationSeconds: Int = 0
+    public var isDoubleExposureEnabled: Bool = false
+    public var doubleExposureBlendMode: DoubleExposureBlendMode = .screen
+    public private(set) var doubleExposureFirstFrame: CapturedPhotoPayload? = nil
+    public private(set) var doubleExposureGhostData: Data? = nil
+    public var developingInstantPrint: DevelopingInstantPrint? = nil
+    public var isHorizonLevelEnabled: Bool = true
+    public var isLiveHistogramEnabled: Bool = false
 
     public var selectedCategoryFilter: CameraCategory? = nil
     public var selectedCollectionGroupFilter: CameraCollectionGroup? = nil
@@ -75,6 +97,7 @@ public final class CameraViewModel {
     public var statusNotice: String? = nil
 
     private var countdownTask: Task<Void, Never>? = nil
+    private var recordingTimerTask: Task<Void, Never>? = nil
     private var hardwareSyncTailTask: Task<Void, Never>? = nil
 
     /// Serializes asynchronous hardware & live viewfinder updates in strict FIFO order so rapid
@@ -101,6 +124,7 @@ public final class CameraViewModel {
         simulationService: any ImageSimulationServicing = PassThroughSimulationService(),
         photoVault: any PhotoVaultServicing = PhotoFileVault.makeDefault(),
         photoStore: (any PhotoRecordStoring)? = nil,
+        photoExporter: (any PhotoLibraryExporting)? = nil,
         recipeStore: (any RecipeRecordStoring)? = nil,
         rollStore: (any FilmRollRecordStoring)? = nil,
         entitlementService: any EntitlementServicing,
@@ -113,6 +137,7 @@ public final class CameraViewModel {
         self.simulationService = simulationService
         self.photoVault = photoVault
         self.photoStore = photoStore
+        self.photoExporter = photoExporter
         self.recipeStore = recipeStore
         self.rollStore = rollStore
         self.entitlementService = entitlementService
@@ -402,6 +427,9 @@ public final class CameraViewModel {
 
     public func onCameraDisappear() async {
         cancelCountdown()
+        if isRecordingVideo {
+            await toggleVideoRecording()
+        }
         await flushHardwareSync()
         await cameraService.stopSession()
         sessionState = .idle
@@ -919,6 +947,102 @@ public final class CameraViewModel {
         }
     }
 
+    /// Toggles Double Exposure (`2× EXP`) mode with live ghost-frame alignment on the viewfinder.
+    public func toggleDoubleExposure() {
+        isDoubleExposureEnabled.toggle()
+        if isDoubleExposureEnabled {
+            captureMediaMode = .photo
+            statusNotice = "Double Exposure ON · Shoot 2 frames to blend them in Linear Display P3."
+        } else {
+            doubleExposureFirstFrame = nil
+            doubleExposureGhostData = nil
+            statusNotice = nil
+        }
+    }
+
+    public func cycleDoubleExposureBlendMode() {
+        doubleExposureBlendMode = doubleExposureBlendMode.next
+    }
+
+    public func cancelDoubleExposureFirstFrame() {
+        doubleExposureFirstFrame = nil
+        doubleExposureGhostData = nil
+        statusNotice = "Cleared Frame 1/2."
+    }
+
+    public func selectCaptureMediaMode(_ mode: CaptureMediaMode) {
+        guard captureMediaMode != mode else { return }
+        if isRecordingVideo {
+            Task { await toggleVideoRecording() }
+        }
+        captureMediaMode = mode
+        if mode == .video {
+            isDoubleExposureEnabled = false
+            doubleExposureFirstFrame = nil
+            doubleExposureGhostData = nil
+        }
+    }
+
+    public func toggleHorizonLevel() {
+        isHorizonLevelEnabled.toggle()
+    }
+
+    public func toggleLiveHistogram() {
+        isLiveHistogramEnabled.toggle()
+    }
+
+    public func dismissDevelopingInstantPrint() {
+        developingInstantPrint = nil
+    }
+
+    /// Starts or stops live Metal-graded Retro Cinema Video recording (`.mov` exported directly to Apple Photos).
+    public func toggleVideoRecording() async {
+        guard sessionState == .running else {
+            statusNotice = "Camera sensor is not ready yet."
+            return
+        }
+        if isRecordingVideo {
+            recordingTimerTask?.cancel()
+            recordingTimerTask = nil
+            isRecordingVideo = false
+            let elapsed = recordingDurationSeconds
+            do {
+                let videoURL = try await cameraService.stopVideoRecording()
+                lastRecordedVideoURL = videoURL
+                if let exporter = photoExporter {
+                    try await exporter.exportVideoToLibrary(videoURL: videoURL)
+                    let mm = elapsed / 60
+                    let ss = elapsed % 60
+                    statusNotice = String(format: "Saved %02d:%02d film video to Apple Photos.", mm, ss)
+                } else {
+                    statusNotice = "Retro film video saved."
+                }
+            } catch {
+                statusNotice = error.localizedDescription
+            }
+            recordingDurationSeconds = 0
+        } else {
+            do {
+                await flushHardwareSync()
+                try await cameraService.startVideoRecording()
+                isRecordingVideo = true
+                recordingDurationSeconds = 0
+                statusNotice = nil
+                recordingTimerTask?.cancel()
+                recordingTimerTask = Task { @MainActor [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard !Task.isCancelled, let self, self.isRecordingVideo else { break }
+                        self.recordingDurationSeconds += 1
+                    }
+                }
+            } catch {
+                isRecordingVideo = false
+                statusNotice = error.localizedDescription
+            }
+        }
+    }
+
     /// Toggles Live Photo capture mode.
     public func toggleLivePhoto() {
         settingsStore.settings.livePhotoEnabled.toggle()
@@ -1125,6 +1249,11 @@ public final class CameraViewModel {
 
         guard !isCapturing && !isFlashCharging else { return }
 
+        if captureMediaMode == .video {
+            Task { await toggleVideoRecording() }
+            return
+        }
+
         if timerDuration == .off {
             Task { await performPhotoCapture() }
         } else {
@@ -1186,7 +1315,29 @@ public final class CameraViewModel {
 
         do {
             await flushHardwareSync()
-            let originalPayload = try await cameraService.capturePhoto(request)
+            let capturedPayload = try await cameraService.capturePhoto(request)
+
+            // Double Exposure (2× EXP): hold Frame 1 as live translucent ghost overlay until Frame 2 is captured
+            let originalPayload: CapturedPhotoPayload
+            if isDoubleExposureEnabled {
+                if let firstFrame = doubleExposureFirstFrame {
+                    originalPayload = try await simulationService.blendDoubleExposure(
+                        firstFrame: firstFrame,
+                        secondFrame: capturedPayload,
+                        blendMode: doubleExposureBlendMode
+                    )
+                    doubleExposureFirstFrame = nil
+                    doubleExposureGhostData = nil
+                } else {
+                    doubleExposureFirstFrame = capturedPayload
+                    doubleExposureGhostData = capturedPayload.data
+                    statusNotice = "EXP 1/2 captured · Align translucent ghost & shoot Frame 2 (\(doubleExposureBlendMode.displayLabel))."
+                    return
+                }
+            } else {
+                originalPayload = capturedPayload
+            }
+
             let processedPayload = try await simulationService.renderStyledFinalPhoto(
                 from: originalPayload,
                 profile: activeCamera,
@@ -1247,7 +1398,17 @@ public final class CameraViewModel {
             }
             statusNotice = nil
 
-            // Analog tactile feedback: realistic film advance animation + flash capacitor recharge cue
+            // Analog tactile feedback: realistic film advance animation, Polaroid eject chemical develop & flash recharge cue
+            if !isNormalModeEnabled, activeInstantFrame != .none || activeCamera.experience.shootingMode == .instant {
+                let effectiveFrame: InstantFrameStyle = activeInstantFrame == .none ? .classicWhite : activeInstantFrame
+                developingInstantPrint = DevelopingInstantPrint(
+                    id: savedPhoto.id,
+                    photo: savedPhoto,
+                    imageData: processedPayload.data,
+                    frameStyle: effectiveFrame,
+                    cameraName: activeCamera.displayName
+                )
+            }
             if !isNormalModeEnabled, isAnalogFilmMode || activeCamera.experience.shootingMode == .instant {
                 triggerFilmAdvanceFeedback()
             }

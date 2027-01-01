@@ -50,14 +50,43 @@ struct CameraScreen: View {
                 .padding(.bottom, 6)
 
             // Dominant live viewfinder with floating lower-edge Dazz-style circular telemetry pills
+            // + live Double Exposure alignment HUD + Polaroid chemical developing eject card
             ZStack(alignment: .bottom) {
                 viewfinderSection
                     .padding(.horizontal, 6)
+
+                if viewModel.isDoubleExposureEnabled && viewModel.authorizationStatus == .authorized {
+                    VStack {
+                        doubleExposureStatusBanner
+                            .padding(.top, 10)
+                            .padding(.horizontal, 16)
+                        Spacer()
+                    }
+                }
 
                 if viewModel.authorizationStatus == .authorized {
                     floatingViewfinderTelemetryBar
                         .padding(.horizontal, 18)
                         .padding(.bottom, 14)
+                }
+
+                if let instantPrint = viewModel.developingInstantPrint {
+                    PolaroidDevelopingCardOverlay(
+                        print: instantPrint,
+                        hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                        language: lang,
+                        onOpenGallery: {
+                            viewModel.dismissDevelopingInstantPrint()
+                            onOpenGallery()
+                        },
+                        onDismiss: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                viewModel.dismissDevelopingInstantPrint()
+                            }
+                        }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(20)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -77,14 +106,15 @@ struct CameraScreen: View {
                     .padding(.top, 8)
             }
 
-            // Dazz Cam-inspired minimalist icon strip + physical bottom deck
-            VStack(spacing: 18) {
+            // Dazz Cam-inspired minimalist icon strip + PHOTO/VIDEO selector + physical bottom deck
+            VStack(spacing: 12) {
                 hardwareIconActionBar
+                mediaModeStrip
                 physicalBottomDeck
             }
             .padding(.horizontal, 22)
-            .padding(.top, 14)
-            .padding(.bottom, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
         }
         .background(GrainyColors.warmBlack.ignoresSafeArea())
         .task {
@@ -424,15 +454,45 @@ struct CameraScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Aspect ratio \(viewModel.aspectRatio.displayLabel)")
 
+            // Subtle Live Histogram toggle (Leica/Fuji pro exposure meter)
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    viewModel.toggleLiveHistogram()
+                }
+            } label: {
+                Image(systemName: "chart.bar.xaxis")
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(viewModel.isLiveHistogramEnabled ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Toggle live luminance histogram")
+
+            // Subtle Electronic Spirit Horizon Level toggle
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    viewModel.toggleHorizonLevel()
+                }
+            } label: {
+                Image(systemName: "level")
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(viewModel.isHorizonLevelEnabled ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Toggle electronic horizon level")
+
             // Subtle 3x3 grid toggle
             Button {
                 GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
                 settingsStore.settings.showCompositionGrid.toggle()
             } label: {
                 Image(systemName: "grid")
-                    .font(.system(size: 13, weight: .regular))
+                    .font(.system(size: 12.5, weight: .regular))
                     .foregroundStyle(settingsStore.settings.showCompositionGrid ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Toggle composition grid")
@@ -563,8 +623,7 @@ struct CameraScreen: View {
                             Image(systemName: "sun.max")
                                 .font(.system(size: 12, weight: .medium))
                             Text(formattedEVShort)
-                                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                .monospacedDigit()
+                                .font(.system(size: 12, weight: .medium, design: .default).monospacedDigit())
                         }
                     }
                 }
@@ -573,6 +632,94 @@ struct CameraScreen: View {
             }
 
             Spacer(minLength: 4)
+
+            // Right circular pill: Quick Optical Lens / Starlight / Dream Glow / Fisheye switcher
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                let all = OpticalLensAttachment.allCases
+                let idx = all.firstIndex(of: viewModel.activeLensAttachment) ?? 0
+                viewModel.selectLensAttachment(all[(idx + 1) % all.count])
+            } label: {
+                DazzViewfinderPill(isActive: !viewModel.isNormalModeEnabled && viewModel.activeLensAttachment != .standard) {
+                    HStack(spacing: 4) {
+                        Image(systemName: viewModel.activeLensAttachment == .starlight ? "sparkles" : "camera.filters")
+                            .font(.system(size: 11, weight: .medium))
+                        Text(viewModel.activeLensAttachment == .standard ? "FX" : viewModel.activeLensAttachment.shortCode)
+                            .font(.system(size: 10.5, weight: .semibold, design: .default))
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cycle optical lens attachment \(viewModel.activeLensAttachment.displayName)")
+        }
+    }
+
+    private var doubleExposureStatusBanner: some View {
+        let hasFirst = viewModel.doubleExposureFirstFrame != nil
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(hasFirst ? GrainyColors.meterAmber : GrainyColors.warmWhite)
+                .frame(width: 6, height: 6)
+
+            Text(hasFirst
+                ? L10n.t("2× EXP · ALIGN FRAME 2", vi: "PHƠI KÉP · CĂN TẤM 2/2", language: lang)
+                : L10n.t("2× EXP · SHOOT FRAME 1", vi: "PHƠI KÉP · CHỤP TẤM 1/2", language: lang))
+                .font(.system(size: 11, weight: .semibold, design: .default))
+                .foregroundStyle(GrainyColors.warmWhite)
+
+            Button {
+                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                viewModel.cycleDoubleExposureBlendMode()
+            } label: {
+                Text(viewModel.doubleExposureBlendMode.displayLabel)
+                    .font(.system(size: 10, weight: .bold, design: .default))
+                    .foregroundStyle(GrainyColors.warmBlack)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(GrainyColors.meterAmber)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            if hasFirst {
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    viewModel.cancelDoubleExposureFirstFrame()
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(GrainyColors.etchedSilver)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.black.opacity(0.68))
+        .overlay(Capsule().strokeBorder(GrainyColors.meterAmber.opacity(0.45), lineWidth: 0.75))
+        .clipShape(Capsule())
+    }
+
+    private var mediaModeStrip: some View {
+        HStack(spacing: 18) {
+            ForEach(CaptureMediaMode.allCases) { mode in
+                let active = viewModel.captureMediaMode == mode
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        viewModel.selectCaptureMediaMode(mode)
+                    }
+                } label: {
+                    Text(mode == .photo
+                        ? L10n.t("PHOTO", vi: "ẢNH", language: lang)
+                        : L10n.t("VIDEO", vi: "VIDEO", language: lang))
+                        .font(.system(size: 11, weight: active ? .semibold : .regular, design: .default))
+                        .tracking(0.9)
+                        .foregroundStyle(active ? (mode == .video ? GrainyColors.safelightCrimson : GrainyColors.meterAmber) : GrainyColors.mutedSilver)
+                }
+                .buttonStyle(.plain)
+                .disabled(viewModel.isRecordingVideo)
+            }
         }
     }
 
@@ -746,7 +893,21 @@ struct CameraScreen: View {
 
             Spacer()
 
-            // 2. Contextual Primary Tool: Recipe Studio (Digital), Film Stock (Analog), or Roll Manager
+            // 2. Signature Dazz Cam Double Exposure (2× EXP) toggle with live Frame 1/2 ghost alignment
+            minimalIconAction(
+                symbol: "square.on.square",
+                badge: viewModel.isDoubleExposureEnabled ? (viewModel.doubleExposureFirstFrame != nil ? "1/2" : "2×") : nil,
+                isActive: viewModel.isDoubleExposureEnabled,
+                accessibility: "Toggle Double Exposure mode"
+            ) {
+                viewModel.toggleDoubleExposure()
+            }
+            .opacity(viewModel.captureMediaMode == .video ? 0.35 : 1.0)
+            .disabled(viewModel.captureMediaMode == .video)
+
+            Spacer()
+
+            // 3. Contextual Primary Tool: Recipe Studio (Digital) or Film Stock (Analog)
             minimalIconAction(
                 symbol: viewModel.isDigitalSimulationMode ? "slider.horizontal.3" : (viewModel.activeFilmRoll != nil ? "film.stack.fill" : "film"),
                 badge: viewModel.activeFilmRoll.map { "\($0.remainingExposures)" },
@@ -762,7 +923,7 @@ struct CameraScreen: View {
 
             Spacer()
 
-            // 3. Self-Timer
+            // 4. Self-Timer
             minimalIconAction(
                 symbol: "timer",
                 badge: viewModel.timerDuration == .off ? nil : viewModel.timerDuration.displayLabel,
@@ -774,7 +935,7 @@ struct CameraScreen: View {
 
             Spacer()
 
-            // 4. Flash
+            // 5. Flash
             minimalIconAction(
                 symbol: viewModel.flashMode.symbolName,
                 isActive: viewModel.flashMode == .on,
@@ -786,7 +947,7 @@ struct CameraScreen: View {
 
             Spacer()
 
-            // 5. Flip Camera
+            // 6. Flip Camera
             minimalIconAction(
                 symbol: "arrow.triangle.2.circlepath",
                 isActive: viewModel.selectedLens == .front,
@@ -841,10 +1002,12 @@ struct CameraScreen: View {
 
             Spacer()
 
-            // Center: Iconic physical white double-ring shutter release
+            // Center: Iconic physical white double-ring shutter release (morphs to crimson REC button in Video mode)
             TactileShutterButton(
                 shutterStyle: viewModel.activeCamera.experience.shutterStyle,
                 isInstantCamera: !viewModel.isNormalModeEnabled && viewModel.activeCamera.experience.shootingMode == .instant,
+                isVideoMode: viewModel.captureMediaMode == .video,
+                isRecordingVideo: viewModel.isRecordingVideo,
                 isEnabled: !viewModel.isCapturing && !viewModel.isFlashCharging,
                 hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
                 soundEnabled: settingsStore.settings.shutterSoundEnabled
@@ -983,6 +1146,12 @@ struct CameraScreen: View {
                 maxZoomFactor: viewModel.capabilities.maxZoomFactor,
                 showFramelines: viewModel.isNormalModeEnabled ? false : settingsStore.settings.showFramelines,
                 showCompositionGrid: settingsStore.settings.showCompositionGrid,
+                showHorizonLevel: viewModel.isHorizonLevelEnabled,
+                showLiveHistogram: viewModel.isLiveHistogramEnabled,
+                hapticsEnabled: settingsStore.settings.shutterHapticsEnabled,
+                isRecordingVideo: viewModel.isRecordingVideo,
+                recordingDurationSeconds: viewModel.recordingDurationSeconds,
+                doubleExposureGhostData: viewModel.doubleExposureGhostData,
                 shutterAnimationID: viewModel.shutterAnimationID,
                 useFlashStrobeOnShutter: viewModel.flashMode == .on && viewModel.capabilities.isFlashSupported,
                 isFilmAdvancing: viewModel.isFilmAdvancing,
@@ -1123,5 +1292,121 @@ struct CameraScreen: View {
         .padding(.vertical, 9)
         .background(GrainyColors.darkGraphite)
         .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// Physical Polaroid / Instax print card that slides out of the camera after capture and
+/// chemically develops from dark milky emulsion into a vibrant photograph over 3.2 seconds.
+/// Tap once while developing to accelerate development; tap when developed to inspect in Gallery.
+private struct PolaroidDevelopingCardOverlay: View {
+    let print: CameraViewModel.DevelopingInstantPrint
+    let hapticsEnabled: Bool
+    let language: AppLanguage
+    let onOpenGallery: () -> Void
+    let onDismiss: () -> Void
+
+    @State private var developProgress: Double = 0.0
+    @State private var isEjected: Bool = false
+    #if canImport(UIKit)
+    @State private var decodedImage: UIImage? = nil
+    #endif
+
+    private var isDeveloped: Bool {
+        developProgress >= 0.98
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            VStack(spacing: 0) {
+                ZStack {
+                    Color(red: 0.14, green: 0.17, blue: 0.19)
+
+                    #if canImport(UIKit)
+                    if let decodedImage {
+                        Image(uiImage: decodedImage)
+                            .resizable()
+                            .scaledToFill()
+                            .saturation(0.15 + 0.85 * developProgress)
+                            .brightness(-0.42 * (1.0 - developProgress))
+                            .contrast(0.68 + 0.32 * developProgress)
+                            .opacity(0.20 + 0.80 * developProgress)
+                    }
+                    #endif
+
+                    // Milky cyan-amber chemical fog fading out during development
+                    Color(red: 0.16, green: 0.22, blue: 0.24)
+                        .opacity(max(0, 0.72 * (1.0 - developProgress)))
+                }
+                .frame(width: 204, height: 220)
+                .clipped()
+
+                HStack {
+                    Text(print.cameraName)
+                        .font(.system(size: 10.5, weight: .semibold, design: .default))
+                        .foregroundStyle(print.frameStyle.isDarkBorder ? GrainyColors.warmWhite.opacity(0.8) : GrainyColors.warmBlack.opacity(0.72))
+                    Spacer()
+                    Text(isDeveloped
+                        ? L10n.t("READY", vi: "HOÀN TẤT", language: language)
+                        : "\(Int((developProgress * 100).rounded()))%")
+                        .font(.system(size: 10, weight: .semibold, design: .default).monospacedDigit())
+                        .foregroundStyle(GrainyColors.meterAmber)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+            }
+            .padding(.top, 12)
+            .padding(.horizontal, 12)
+            .background(GrainyColors.fromHex(print.frameStyle.borderHex))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .shadow(color: Color.black.opacity(0.65), radius: 22, y: 12)
+            .offset(y: isEjected ? 0 : 120)
+            .onTapGesture {
+                GrainyHaptics.dialTick(enabled: hapticsEnabled)
+                if !isDeveloped {
+                    withAnimation(.easeOut(duration: 0.45)) {
+                        developProgress = 1.0
+                    }
+                } else {
+                    onOpenGallery()
+                }
+            }
+
+            HStack(spacing: 12) {
+                Text(isDeveloped
+                    ? L10n.t("Tap photo to open · Dismiss", vi: "Chạm ảnh để xem · Đóng", language: language)
+                    : L10n.t("Developing print · Tap to speed up", vi: "Đang hiện ảnh · Chạm để hiện nhanh", language: language))
+                    .font(.system(size: 11.5, weight: .medium, design: .default))
+                    .foregroundStyle(GrainyColors.warmWhite.opacity(0.92))
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(GrainyColors.warmWhite)
+                        .frame(width: 24, height: 24)
+                        .background(Color.white.opacity(0.16))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Color.black.opacity(0.75))
+            .clipShape(Capsule())
+        }
+        .padding(.bottom, 58)
+        .task(id: print.id) {
+            #if canImport(UIKit)
+            let rawData = print.imageData
+            decodedImage = await Task.detached(priority: .userInitiated) {
+                UIImage(data: rawData)
+            }.value
+            #endif
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.78)) {
+                isEjected = true
+            }
+            withAnimation(.easeInOut(duration: 3.2)) {
+                developProgress = 1.0
+            }
+        }
     }
 }

@@ -73,6 +73,7 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
     public let lensAttachment: OpticalLensAttachment
     public let fisheyeMode: Int32
     public let barrelDistortion: Float
+    public let starlightIntensity: Float
     public let dustAmount: Float
     public let scratchAmount: Float
     public let paperTextureAmount: Float
@@ -132,6 +133,7 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
         lensAttachment: OpticalLensAttachment = .standard,
         fisheyeMode: Int32 = 0,
         barrelDistortion: Float = 0.0,
+        starlightIntensity: Float = 0.0,
         dustAmount: Float = 0.0,
         scratchAmount: Float = 0.0,
         paperTextureAmount: Float = 0.0,
@@ -190,6 +192,7 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
         self.lensAttachment = lensAttachment
         self.fisheyeMode = fisheyeMode
         self.barrelDistortion = barrelDistortion
+        self.starlightIntensity = starlightIntensity
         self.dustAmount = dustAmount
         self.scratchAmount = scratchAmount
         self.paperTextureAmount = paperTextureAmount
@@ -289,6 +292,7 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
               flashSpecularBoost < eps,
               fisheyeMode == 0,
               abs(barrelDistortion) < eps,
+              starlightIntensity < eps,
               dustAmount < eps,
               scratchAmount < eps,
               paperTextureAmount < eps,
@@ -505,10 +509,12 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
             effectiveGrainModel
         }
 
-        // Layer 4: Auxiliary Optical Lens Attachments (Fisheye, Wide Fisheye, ND Filter, Vintage Glass, Prism)
+        // Layer 4: Auxiliary Optical Lens Attachments (Fisheye, Wide Fisheye, Starlight, Dream Glow, ND Filter, Vintage Glass, Prism)
         let finalExposureEV = effectiveExposure + lensAttachment.exposureDeltaEV
         let finalHighlightRolloff = min(0.98, effectiveHighlightRolloff + lensAttachment.highlightRolloffBoost)
         let finalBloom = min(0.95, effectiveBloom + lensAttachment.extraBloom)
+        let finalBloomThreshold = lensAttachment == .dreamGlow ? min(profile.optics.bloomThreshold, 0.62) : profile.optics.bloomThreshold
+        let finalHalation = min(0.95, effectiveHalation + lensAttachment.extraHalation)
         let finalVignette = min(0.92, effectiveVignette + lensAttachment.extraVignette)
         let finalCA = min(0.005, profile.optics.chromaticAberrationRatio + lensAttachment.extraChromaticAberration)
         let finalEdgeSoftness = min(0.75, effectiveEdgeSoftness + lensAttachment.extraEdgeSoftness)
@@ -572,11 +578,11 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
             digitalNoiseIntensity: effectiveDigitalNoise,
             digitalChromaNoiseRatio: baseTexture.digitalChromaNoiseRatio,
             sharpness: effectiveSharpness,
-            halationIntensity: effectiveHalation,
+            halationIntensity: finalHalation,
             halationThreshold: profile.optics.halationThreshold,
             halationRadiusRatio: profile.optics.halationRadiusRatio,
             bloomIntensity: finalBloom,
-            bloomThreshold: profile.optics.bloomThreshold,
+            bloomThreshold: finalBloomThreshold,
             bloomRadiusRatio: profile.optics.bloomRadiusRatio,
             vignetteIntensity: finalVignette,
             vignetteFalloff: profile.optics.vignetteFalloff,
@@ -590,6 +596,7 @@ public struct ResolvedSimulationParameters: Sendable, Equatable {
             lensAttachment: lensAttachment,
             fisheyeMode: lensAttachment.fisheyeModeCode,
             barrelDistortion: lensAttachment.barrelDistortion,
+            starlightIntensity: lensAttachment.starlightIntensity,
             dustAmount: dustAmount,
             scratchAmount: scratchAmount,
             paperTextureAmount: paperTextureAmount,

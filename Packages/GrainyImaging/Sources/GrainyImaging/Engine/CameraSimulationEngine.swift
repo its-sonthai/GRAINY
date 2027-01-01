@@ -490,6 +490,83 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
         return styledPhotoPayload
     }
 
+    /// Composites two raw sensor frames into an authentic film Double Exposure payload in Extended Linear Display P3
+    /// (aligning aspect ratios cleanly and applying optical film-strip Screen, Lighten, or Soft Light compositing).
+    public func blendDoubleExposure(
+        firstFrame: CapturedPhotoPayload,
+        secondFrame: CapturedPhotoPayload,
+        blendMode: DoubleExposureBlendMode
+    ) async throws -> CapturedPhotoPayload {
+        try await fullResGate.run { [self] in
+            autoreleasepool {
+                guard let img1 = CIImage(data: firstFrame.data, options: [.applyOrientationProperty: true]),
+                      let img2 = CIImage(data: secondFrame.data, options: [.applyOrientationProperty: true]) else {
+                    return secondFrame
+                }
+
+                let targetExtent = img2.extent
+                let ext1 = img1.extent
+                guard targetExtent.width > 1, targetExtent.height > 1, ext1.width > 1, ext1.height > 1 else {
+                    return secondFrame
+                }
+
+                // Aspect-fill align Frame 1 onto Frame 2's canvas
+                let scale = max(targetExtent.width / ext1.width, targetExtent.height / ext1.height)
+                let scaledW = ext1.width * scale
+                let scaledH = ext1.height * scale
+                let dx = targetExtent.origin.x + (targetExtent.width - scaledW) * 0.5 - ext1.origin.x * scale
+                let dy = targetExtent.origin.y + (targetExtent.height - scaledH) * 0.5 - ext1.origin.y * scale
+                let alignedFirst = img1
+                    .transformed(by: CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale))
+                    .cropped(to: targetExtent)
+
+                // Softly attenuate each frame's exposure slightly in Screen mode just like real 35mm double-exposed silver halide
+                let preparedFirst: CIImage
+                let preparedSecond: CIImage
+                let filterName: String
+                switch blendMode {
+                case .screen:
+                    preparedFirst = alignedFirst.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: -0.45])
+                    preparedSecond = img2.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: -0.45])
+                    filterName = "CIScreenBlendMode"
+                case .lighten:
+                    preparedFirst = alignedFirst
+                    preparedSecond = img2
+                    filterName = "CILightenBlendMode"
+                case .softBlend:
+                    preparedFirst = alignedFirst
+                    preparedSecond = img2
+                    filterName = "CISoftLightBlendMode"
+                }
+
+                let composited = preparedSecond
+                    .applyingFilter(filterName, parameters: [kCIInputBackgroundImageKey: preparedFirst])
+                    .cropped(to: targetExtent)
+
+                guard let encoded = try? FinalPhotoEncoder.encode(
+                    ciImage: composited,
+                    using: self.ciContext,
+                    originalData: secondFrame.data,
+                    preferredExtension: secondFrame.fileExtension,
+                    profile: nil,
+                    recipe: nil,
+                    isNormalMode: true
+                ) else {
+                    return secondFrame
+                }
+
+                return CapturedPhotoPayload(
+                    data: encoded.data,
+                    fileExtension: encoded.fileExtension,
+                    pixelWidth: encoded.pixelWidth,
+                    pixelHeight: encoded.pixelHeight,
+                    exif: secondFrame.exif,
+                    capturedAt: secondFrame.capturedAt
+                )
+            }
+        }
+    }
+
     /// Grades a Live Photo companion `.mov` video through the unified Metal GPU pipeline so motion frames
     /// match the still photograph's color science and optical lens attachment.
     public func renderLivePhotoVideo(
@@ -611,7 +688,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             mode: mode
         )
 
-        // Creative Stage 3: Fisheye / Barrel Distortion, Lateral CA, Peripheral Softness, Flash Falloff, Light Leaks & Vignette
+        // Creative Stage 3: Fisheye / Barrel Distortion, Starlight Cross Flare, Lateral CA, Peripheral Softness, Flash Falloff, Light Leaks & Vignette
         let caShiftPx = params.chromaticAberrationRatio * shortEdge
         let needsOptics = caShiftPx > 0.05
             || params.edgeSoftness > 0.01
@@ -620,6 +697,7 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
             || params.lightLeakIntensity > 0.005
             || params.fisheyeMode > 0
             || abs(params.barrelDistortion) > 0.005
+            || params.starlightIntensity > 0.01
 
         if needsOptics {
             let opticsArgs = LensOpticsArgs(
@@ -634,7 +712,8 @@ public final class CameraSimulationEngine: ImageSimulationServicing, @unchecked 
                 lightLeakTint: params.lightLeakTint,
                 lightLeakSeed: seed,
                 fisheyeMode: params.fisheyeMode,
-                barrelDistortion: params.barrelDistortion
+                barrelDistortion: params.barrelDistortion,
+                starlightIntensity: params.starlightIntensity
             )
             current = try LensOpticsProcessorKernel.apply(
                 withExtent: extent,

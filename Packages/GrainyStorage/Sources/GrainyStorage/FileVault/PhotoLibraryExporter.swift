@@ -89,6 +89,28 @@ public final class PhotoLibraryExporter: PhotoLibraryExporting {
         }
     }
 
+    public func exportVideoToLibrary(videoURL: URL) async throws {
+        var status = authorizationStatus()
+        if status == .notDetermined {
+            status = await requestAddOnlyAuthorization()
+        }
+        guard status == .authorized || status == .limited else {
+            throw GrainyError.photoLibraryPermissionDenied
+        }
+
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                let options = PHAssetResourceCreationOptions()
+                options.shouldMoveFile = false
+                request.addResource(with: .video, fileURL: videoURL, options: options)
+            }
+            AppLogger.storage.info("Exported live-graded retro video to Apple Photos")
+        } catch {
+            throw GrainyError.photoExportFailed(reason: error.localizedDescription)
+        }
+    }
+
     public func exportImageDataToLibrary(
         _ data: Data,
         fileExtension: String = "jpg"

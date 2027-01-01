@@ -298,11 +298,14 @@ public enum DateStampPosition: String, Codable, CaseIterable, Hashable, Sendable
     }
 }
 
-/// Real GPU-rendered auxiliary lens attachments (Circular Fisheye, Wide Fisheye, ND Filter, Vintage Glass, Warm Prism).
+/// Real GPU-rendered auxiliary lens attachments (Circular Fisheye, Wide Fisheye, Starlight 4-Point Cross,
+/// Pro-Mist Dream Glow, ND Filter, Vintage Glass, Warm Prism).
 public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
     case standard
     case fisheyeCircular
     case fisheyeWide
+    case starlight
+    case dreamGlow
     case ndFilter
     case vintageGlass
     case warmPrism
@@ -314,6 +317,8 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
         case .standard: "Standard"
         case .fisheyeCircular: "Fisheye"
         case .fisheyeWide: "Wide Fish"
+        case .starlight: "Starlight"
+        case .dreamGlow: "Dream Glow"
         case .ndFilter: "ND Filter"
         case .vintageGlass: "Vintage"
         case .warmPrism: "Prism"
@@ -325,6 +330,8 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
         case .standard: "STD"
         case .fisheyeCircular: "FISH"
         case .fisheyeWide: "WFISH"
+        case .starlight: "STAR"
+        case .dreamGlow: "GLOW"
         case .ndFilter: "ND"
         case .vintageGlass: "VINT"
         case .warmPrism: "PRISM"
@@ -336,6 +343,8 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
         case .standard: "#96928B"
         case .fisheyeCircular: "#1E1E1E"
         case .fisheyeWide: "#4E6E8A"
+        case .starlight: "#A66CE8"
+        case .dreamGlow: "#F0C896"
         case .ndFilter: "#3D444C"
         case .vintageGlass: "#B57B4C"
         case .warmPrism: "#C6643C"
@@ -354,7 +363,7 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
     /// Brown-Conrady radial distortion coefficient (positive = barrel distortion)
     public var barrelDistortion: Float {
         switch self {
-        case .standard, .ndFilter: 0.0
+        case .standard, .ndFilter, .starlight, .dreamGlow: 0.0
         case .fisheyeCircular: 0.35
         case .fisheyeWide: 0.42
         case .vintageGlass: 0.14
@@ -373,6 +382,7 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
     public var highlightRolloffBoost: Float {
         switch self {
         case .ndFilter: 0.28
+        case .dreamGlow: 0.16
         default: 0.0
         }
     }
@@ -382,6 +392,8 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
         case .standard: 0.0
         case .fisheyeCircular: 0.0
         case .fisheyeWide: 0.18
+        case .starlight: 0.04
+        case .dreamGlow: 0.06
         case .ndFilter: 0.06
         case .vintageGlass: 0.20
         case .warmPrism: 0.10
@@ -390,9 +402,10 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
 
     public var extraChromaticAberration: Float {
         switch self {
-        case .standard, .ndFilter: 0.0
+        case .standard, .ndFilter, .dreamGlow: 0.0
         case .fisheyeCircular: 0.0014
         case .fisheyeWide: 0.0012
+        case .starlight: 0.0006
         case .vintageGlass: 0.0009
         case .warmPrism: 0.0018
         }
@@ -400,8 +413,9 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
 
     public var extraEdgeSoftness: Float {
         switch self {
-        case .standard, .ndFilter: 0.0
+        case .standard, .ndFilter, .starlight: 0.0
         case .fisheyeCircular, .fisheyeWide: 0.14
+        case .dreamGlow: 0.08
         case .vintageGlass: 0.18
         case .warmPrism: 0.12
         }
@@ -409,10 +423,66 @@ public enum OpticalLensAttachment: String, Codable, CaseIterable, Hashable, Send
 
     public var extraBloom: Float {
         switch self {
+        case .dreamGlow: 0.42
+        case .starlight: 0.16
         case .warmPrism: 0.16
         case .vintageGlass: 0.06
         default: 0.0
         }
+    }
+
+    public var extraHalation: Float {
+        switch self {
+        case .dreamGlow: 0.22
+        case .starlight: 0.08
+        default: 0.0
+        }
+    }
+
+    /// 4-point cross-screen optical diffraction flare intensity on bright specular highlights (0.0 ... 1.0).
+    public var starlightIntensity: Float {
+        switch self {
+        case .starlight: 0.78
+        default: 0.0
+        }
+    }
+}
+
+/// Primary capture media mode directly toggleable on the Camera viewfinder (Still Photo vs. Live-Graded Retro Video).
+public enum CaptureMediaMode: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case photo
+    case video
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .photo: "PHOTO"
+        case .video: "VIDEO"
+        }
+    }
+}
+
+/// Optical film-strip compositing modes for true 2-frame Double Exposure captures.
+public enum DoubleExposureBlendMode: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case screen
+    case lighten
+    case softBlend
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .screen: "SCREEN"
+        case .lighten: "LIGHTEN"
+        case .softBlend: "SOFT"
+        }
+    }
+
+    public var next: DoubleExposureBlendMode {
+        let all = Self.allCases
+        let idx = all.firstIndex(of: self) ?? 0
+        return all[(idx + 1) % all.count]
     }
 }
 

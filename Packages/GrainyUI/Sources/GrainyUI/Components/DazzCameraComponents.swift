@@ -175,6 +175,17 @@ public struct DazzOpticalAttachmentOrb: View {
                         .frame(width: 12, height: 12)
                         .offset(x: -7, y: -7)
 
+                    if title == "STAR" {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 14, weight: .light))
+                            .foregroundStyle(Color.white.opacity(0.92))
+                    } else if title == "GLOW" {
+                        Circle()
+                            .strokeBorder(Color.white.opacity(0.55), lineWidth: 1.4)
+                            .blur(radius: 1.5)
+                            .frame(width: 20, height: 20)
+                    }
+
                     Circle()
                         .strokeBorder(
                             isSelected ? GrainyColors.warmWhite : Color.white.opacity(0.22),
@@ -190,7 +201,7 @@ public struct DazzOpticalAttachmentOrb: View {
                 }
 
                 Text(title)
-                    .font(.system(size: 9, weight: isSelected ? .semibold : .regular, design: .monospaced))
+                    .font(.system(size: 9.5, weight: isSelected ? .semibold : .regular, design: .default))
                     .foregroundStyle(isSelected ? GrainyColors.warmWhite : GrainyColors.etchedSilver)
                     .lineLimit(1)
             }

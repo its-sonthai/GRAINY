@@ -119,6 +119,7 @@ struct LensOpticsUniforms {
     var lightLeakSeed: Float
     var fisheyeMode: Int32
     var barrelDistortion: Float
+    var starlightIntensity: Float
 }
 
 struct GrainNoiseUniforms {
@@ -483,6 +484,7 @@ struct LensOpticsArgs: Sendable {
     let lightLeakSeed: Float
     let fisheyeMode: Int32
     let barrelDistortion: Float
+    let starlightIntensity: Float
 }
 
 final class LensOpticsProcessorKernel: CIImageProcessorKernel {
@@ -498,7 +500,9 @@ final class LensOpticsProcessorKernel: CIImageProcessorKernel {
         }
         let caMargin = CGFloat(ceil(args.caMaxShiftPixels * 1.5))
         let blurMargin: CGFloat = args.edgeSoftness > 0.01 ? 6.0 : 0.0
-        let totalMargin = max(caMargin, blurMargin)
+        let shortEdge = min(args.fullExtent.width, args.fullExtent.height)
+        let starMargin: CGFloat = args.starlightIntensity > 0.01 ? min(max(ceil(shortEdge * 0.04), 6.0), 40.0) : 0.0
+        let totalMargin = max(max(caMargin, blurMargin), starMargin)
         return outputRect.insetBy(dx: -totalMargin, dy: -totalMargin).intersection(args.fullExtent)
     }
 
@@ -537,7 +541,8 @@ final class LensOpticsProcessorKernel: CIImageProcessorKernel {
             lightLeakB: args.lightLeakTint.b,
             lightLeakSeed: args.lightLeakSeed,
             fisheyeMode: args.fisheyeMode,
-            barrelDistortion: args.barrelDistortion
+            barrelDistortion: args.barrelDistortion,
+            starlightIntensity: args.starlightIntensity
         )
 
         dispatchComputeKernel(

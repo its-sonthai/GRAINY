@@ -31,6 +31,8 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
 
     private let stateHandlerLock = OSAllocatedUnfairLock<(@Sendable (CameraSessionState) -> Void)?>(initialState: nil)
     private let wideColorP3Lock = OSAllocatedUnfairLock<Bool>(initialState: false)
+    private let histogramCounterLock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+    private let videoRecorder = RetroVideoRecorder()
 
     public init(frameStore: LiveFrameStore = LiveFrameStore()) {
         self.frameStore = frameStore
@@ -382,6 +384,19 @@ public final class CameraSessionController: NSObject, CameraCaptureServicing, @u
         }
     }
 
+    public func startVideoRecording() async throws {
+        guard captureSession.isRunning else {
+            throw GrainyError.cameraSessionNotRunning
+        }
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("grainy_retro_\(UUID().uuidString).mov")
+        try await videoRecorder.startRecording(outputURL: outputURL, width: 1080, height: 1440)
+    }
+
+    public func stopVideoRecording() async throws -> URL {
+        try await videoRecorder.finishRecording()
+    }
+
     // MARK: - Private Session Queue Configuration
 
     private func configureSessionOnQueue(initialPosition: AVCaptureDevice.Position) throws {
@@ -663,7 +678,8 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         from connection: AVCaptureConnection
     ) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        let timestamp = pts.seconds
         let fallbackRotation = abs(connection.videoRotationAngle - 90) > 1 ? 90 : 0
         let isWideColor = wideColorP3Lock.withLock { $0 }
         let frame = SendablePixelBuffer(
@@ -674,5 +690,44 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
             isWideColorP3: isWideColor
         )
         frameStore.updateFrame(frame)
+
+        // Update live luminance histogram every 6th frame (~10Hz, <0.04ms) for Leica/Fuji HUD
+        let tick = histogramCounterLock.withLock { count -> UInt64 in
+            count &+= 1
+            return count
+        }
+        if tick % 6 == 0 {
+            let bins = LiveFrameStore.computeFastHistogram(from: pixelBuffer)
+            frameStore.updateHistogram(bins)
+        }
+
+        // When Retro Video recording is active, grade frame through active Metal pipeline and write to .mov
+        if videoRecorder.isRecording {
+            let snap = frameStore.snapshot()
+            let cs = isWideColor
+                ? (CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB())
+                : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+            var ci = CIImage(cvPixelBuffer: pixelBuffer, options: [.colorSpace: cs])
+            if fallbackRotation == 90 {
+                ci = ci.oriented(.right)
+            }
+            let graded: CIImage
+            if snap.isNormalMode {
+                graded = snap.filter.renderNormalLiveFrame(ci)
+            } else if let profile = snap.activeProfile {
+                graded = snap.filter.renderLiveFrame(
+                    ci,
+                    profile: profile,
+                    filmStock: snap.activeFilmStock,
+                    recipe: snap.activeRecipe,
+                    lensAttachment: snap.activeLensAttachment,
+                    customLUTURL: snap.customLUTURL,
+                    customLUTStrength: snap.customLUTStrength
+                )
+            } else {
+                graded = ci
+            }
+            videoRecorder.appendGradedImage(graded, presentationTime: pts)
+        }
     }
 }

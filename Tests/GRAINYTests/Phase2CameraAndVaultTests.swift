@@ -28,6 +28,8 @@ actor MockCameraCaptureService: CameraCaptureServicing {
     private(set) var lastHardwareWBMode: HardwareWhiteBalanceMode?
     private(set) var lastFrontMirrored: Bool?
     private(set) var captureCallCount = 0
+    private(set) var videoStartCallCount = 0
+    private(set) var videoStopCallCount = 0
 
     init(
         authStatus: CameraAuthorizationStatus = .authorized,
@@ -121,6 +123,18 @@ actor MockCameraCaptureService: CameraCaptureServicing {
             return samplePayload
         }
         throw GrainyError.photoCaptureFailed(reason: "No sample payload configured in mock.")
+    }
+
+    func startVideoRecording() async throws {
+        videoStartCallCount += 1
+    }
+
+    func stopVideoRecording() async throws -> URL {
+        videoStopCallCount += 1
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mock_retro_\(UUID().uuidString).mov")
+        try Data("MOCKMOV".utf8).write(to: tempURL)
+        return tempURL
     }
 }
 
