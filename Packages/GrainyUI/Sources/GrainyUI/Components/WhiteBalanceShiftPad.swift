@@ -129,8 +129,8 @@ public struct WhiteBalanceShiftPad: View {
                 )
                 .position(x: originX + size * 0.5, y: originY + size * 0.5)
                 .contentShape(Rectangle())
-                // Use SpatialTapGesture so vertical ScrollView scrolling over the WB pad is never blocked.
-                .onTapGesture { location in
+                // Use iOS 17 coordinateSpace tap gesture so vertical ScrollView scrolling over the WB pad is never blocked.
+                .onTapGesture(coordinateSpace: .local) { location in
                     let localX = min(max((location.x - originX) / max(size, 1), 0), 1)
                     let localY = min(max((location.y - originY) / max(size, 1), 0), 1)
                     let nextR = Int((localX * 18.0 - 9.0).rounded())

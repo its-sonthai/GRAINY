@@ -114,9 +114,9 @@ public struct BeforeAfterSplitView: View {
                                 .onEnded { _ in
                                     basePanOffset = panOffset
                                 },
-                            // CRITICAL: Disable pan DragGesture completely when unzoomed (zoomScale <= 1.05)
-                            // so TabView(.page) receives 100% native horizontal swipe gestures between photos!
-                            including: zoomScale > 1.05 ? .all : .none
+                            // CRITICAL: Use .subviews when unzoomed (zoomScale <= 1.05) to disable ONLY this pan DragGesture
+                            // while preserving MagnifyGesture, taps, AND native TabView(.page) horizontal photo swiping!
+                            including: zoomScale > 1.05 ? .all : .subviews
                         )
                         .onTapGesture(count: 2) {
                             withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {

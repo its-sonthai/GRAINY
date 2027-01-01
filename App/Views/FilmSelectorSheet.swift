@@ -713,9 +713,9 @@ struct FilmSelectorSheet: View {
             tint: stock.colorScience.tint,
             fade: Float(tuneFade),
             grain: Float(tuneGrain),
-            bloom: stock.optics.bloomIntensity,
-            halation: stock.optics.halationIntensity,
-            vignette: stock.optics.vignetteIntensity,
+            bloom: activeCamera.optics.bloomIntensity,
+            halation: min(1.0, activeCamera.optics.halationIntensity + stock.halationBoost),
+            vignette: activeCamera.optics.vignetteIntensity,
             sharpness: stock.texture.sharpness
         )
     }

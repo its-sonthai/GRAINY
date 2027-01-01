@@ -17,11 +17,11 @@ public actor TestingEntitlementService: EntitlementServicing {
         settingsStore: AppSettingsStore
     ) {
         self.base = base
-        self.isTestProEnabled = { @MainActor in
-            settingsStore.settings.testProUnlocked
+        self.isTestProEnabled = {
+            await MainActor.run { settingsStore.settings.testProUnlocked }
         }
-        self.setTestProEnabled = { @MainActor enabled in
-            settingsStore.settings.testProUnlocked = enabled
+        self.setTestProEnabled = { enabled in
+            await MainActor.run { settingsStore.settings.testProUnlocked = enabled }
         }
     }
 
