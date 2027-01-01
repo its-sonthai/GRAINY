@@ -137,104 +137,108 @@ public struct CameraViewfinderSurface: View {
                 }
                 #endif
 
-                if sessionState != .running {
-                    sessionStatusOverlay
-                }
+                Group {
+                    if sessionState != .running {
+                        sessionStatusOverlay
+                    }
 
-                if showCompositionGrid {
-                    CompositionGridOverlay()
-                        .allowsHitTesting(false)
-                }
+                    if showCompositionGrid {
+                        CompositionGridOverlay()
+                            .allowsHitTesting(false)
+                    }
 
-                if showHorizonLevel && sessionState == .running {
-                    HorizonLevelOverlayView(hapticsEnabled: hapticsEnabled)
-                }
+                    if showHorizonLevel && sessionState == .running {
+                        HorizonLevelOverlayView(hapticsEnabled: hapticsEnabled)
+                    }
 
-                if showLiveHistogram, let frameStore, sessionState == .running {
-                    VStack {
-                        HStack {
-                            LiveHistogramOverlayView(frameStore: frameStore)
-                                .padding(.leading, 10)
-                                .padding(.top, 10)
+                    if showLiveHistogram, let frameStore, sessionState == .running {
+                        VStack {
+                            HStack {
+                                LiveHistogramOverlayView(frameStore: frameStore)
+                                    .padding(.leading, 10)
+                                    .padding(.top, 10)
+                                Spacer()
+                            }
                             Spacer()
                         }
-                        Spacer()
+                        .allowsHitTesting(false)
                     }
-                    .allowsHitTesting(false)
-                }
 
-                if isRecordingVideo {
-                    VStack {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(GrainyColors.safelightCrimson)
-                                .frame(width: 8, height: 8)
-                            Text(String(format: "REC %02d:%02d", recordingDurationSeconds / 60, recordingDurationSeconds % 60))
-                                .font(.system(size: 11.5, weight: .semibold, design: .default).monospacedDigit())
-                                .foregroundStyle(GrainyColors.warmWhite)
+                    if isRecordingVideo {
+                        VStack {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(GrainyColors.safelightCrimson)
+                                    .frame(width: 8, height: 8)
+                                Text(String(format: "REC %02d:%02d", recordingDurationSeconds / 60, recordingDurationSeconds % 60))
+                                    .font(.system(size: 11.5, weight: .semibold, design: .default).monospacedDigit())
+                                    .foregroundStyle(GrainyColors.warmWhite)
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(Color.black.opacity(0.68))
+                            .overlay(Capsule().strokeBorder(GrainyColors.safelightCrimson.opacity(0.55), lineWidth: 0.8))
+                            .clipShape(Capsule())
+                            .padding(.top, 10)
+                            Spacer()
                         }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .background(Color.black.opacity(0.68))
-                        .overlay(Capsule().strokeBorder(GrainyColors.safelightCrimson.opacity(0.55), lineWidth: 0.8))
-                        .clipShape(Capsule())
-                        .padding(.top, 10)
-                        Spacer()
+                        .allowsHitTesting(false)
                     }
-                    .allowsHitTesting(false)
                 }
 
-                if showFramelines {
-                    OpticalViewfinderGuides(
-                        profile: activeCamera,
-                        flashMode: flashMode,
-                        dateStamp: dateStampStyle,
-                        dateStampFormat: dateStampFormat,
-                        dateStampPosition: dateStampPosition,
-                        isFlashCharging: isFlashCharging,
-                        activeSimulationLabel: activeSimulationLabel
-                    )
-                } else if dateStampStyle != .none {
-                    LiveDateStampOverlay(
-                        style: dateStampStyle,
-                        format: dateStampFormat,
-                        position: dateStampPosition
-                    )
-                }
-
-                if isFilmAdvancing {
-                    HStack(spacing: 6) {
-                        Image(systemName: "film")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("ADVANCING FILM...")
-                            .font(GrainyTypography.instrumentSmall)
-                            .tracking(1.1)
+                Group {
+                    if showFramelines {
+                        OpticalViewfinderGuides(
+                            profile: activeCamera,
+                            flashMode: flashMode,
+                            dateStamp: dateStampStyle,
+                            dateStampFormat: dateStampFormat,
+                            dateStampPosition: dateStampPosition,
+                            isFlashCharging: isFlashCharging,
+                            activeSimulationLabel: activeSimulationLabel
+                        )
+                    } else if dateStampStyle != .none {
+                        LiveDateStampOverlay(
+                            style: dateStampStyle,
+                            format: dateStampFormat,
+                            position: dateStampPosition
+                        )
                     }
-                    .foregroundStyle(GrainyColors.meterAmber)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(GrainyColors.charcoalPrimary.opacity(0.84))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
-                            .strokeBorder(GrainyColors.meterAmber.opacity(0.5), lineWidth: 0.75)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
-                    .transition(.opacity.combined(with: .move(edge: .trailing)))
-                    .allowsHitTesting(false)
-                }
 
-                if let reticlePoint = focusReticlePoint, focusReticleVisible {
-                    FocusReticleView(
-                        accentColor: activeCamera.category == .ccdDigital
-                            ? GrainyColors.sageOlive
-                            : GrainyColors.meterAmber
-                    )
-                    .position(reticlePoint)
-                    .allowsHitTesting(false)
-                }
+                    if isFilmAdvancing {
+                        HStack(spacing: 6) {
+                            Image(systemName: "film")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("ADVANCING FILM...")
+                                .font(GrainyTypography.instrumentSmall)
+                                .tracking(1.1)
+                        }
+                        .foregroundStyle(GrainyColors.meterAmber)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(GrainyColors.charcoalPrimary.opacity(0.84))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: GrainySpacing.printRadius)
+                                .strokeBorder(GrainyColors.meterAmber.opacity(0.5), lineWidth: 0.75)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: GrainySpacing.printRadius))
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                        .allowsHitTesting(false)
+                    }
 
-                if let seconds = countdownRemaining {
-                    countdownOverlay(seconds: seconds)
+                    if let reticlePoint = focusReticlePoint, focusReticleVisible {
+                        FocusReticleView(
+                            accentColor: activeCamera.category == .ccdDigital
+                                ? GrainyColors.sageOlive
+                                : GrainyColors.meterAmber
+                        )
+                        .position(reticlePoint)
+                        .allowsHitTesting(false)
+                    }
+
+                    if let seconds = countdownRemaining {
+                        countdownOverlay(seconds: seconds)
+                    }
                 }
 
                 // Mechanical shutter blackout curtain or direct xenon flash strobe feedback

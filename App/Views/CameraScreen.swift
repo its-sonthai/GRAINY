@@ -454,48 +454,50 @@ struct CameraScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Aspect ratio \(viewModel.aspectRatio.displayLabel)")
 
-            // Subtle Live Histogram toggle (Leica/Fuji pro exposure meter)
-            Button {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    viewModel.toggleLiveHistogram()
+            HStack(spacing: 4) {
+                // Subtle Live Histogram toggle (Leica/Fuji pro exposure meter)
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        viewModel.toggleLiveHistogram()
+                    }
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundStyle(viewModel.isLiveHistogramEnabled ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                        .frame(width: 24, height: 24)
                 }
-            } label: {
-                Image(systemName: "chart.bar.xaxis")
-                    .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(viewModel.isLiveHistogramEnabled ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Toggle live luminance histogram")
+                .buttonStyle(.plain)
+                .accessibilityLabel("Toggle live luminance histogram")
 
-            // Subtle Electronic Spirit Horizon Level toggle
-            Button {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    viewModel.toggleHorizonLevel()
+                // Subtle Electronic Spirit Horizon Level toggle
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        viewModel.toggleHorizonLevel()
+                    }
+                } label: {
+                    Image(systemName: "level")
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundStyle(viewModel.isHorizonLevelEnabled ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                        .frame(width: 24, height: 24)
                 }
-            } label: {
-                Image(systemName: "level")
-                    .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(viewModel.isHorizonLevelEnabled ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Toggle electronic horizon level")
+                .buttonStyle(.plain)
+                .accessibilityLabel("Toggle electronic horizon level")
 
-            // Subtle 3x3 grid toggle
-            Button {
-                GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
-                settingsStore.settings.showCompositionGrid.toggle()
-            } label: {
-                Image(systemName: "grid")
-                    .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(settingsStore.settings.showCompositionGrid ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
-                    .frame(width: 24, height: 24)
+                // Subtle 3x3 grid toggle
+                Button {
+                    GrainyHaptics.dialTick(enabled: settingsStore.settings.shutterHapticsEnabled)
+                    settingsStore.settings.showCompositionGrid.toggle()
+                } label: {
+                    Image(systemName: "grid")
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundStyle(settingsStore.settings.showCompositionGrid ? GrainyColors.meterAmber : GrainyColors.etchedSilver)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Toggle composition grid")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Toggle composition grid")
         }
     }
 
@@ -868,10 +870,10 @@ struct CameraScreen: View {
         }
     }
 
-    // MARK: - Minimalist 5-Icon Hardware Bar (Direct Dazz Cam Rhythm)
+    // MARK: - Minimalist 6-Icon Hardware Bar (Direct Dazz Cam Rhythm)
 
     private var hardwareIconActionBar: some View {
-        HStack {
+        HStack(spacing: 0) {
             // 1. Direct Photo Import from Apple Photos (applies active camera/lens/frame/recipe immediately)
             PhotosPicker(selection: $importedPhotoItem, matching: .images) {
                 ZStack {
@@ -885,13 +887,12 @@ struct CameraScreen: View {
                             .foregroundStyle(GrainyColors.warmWhite.opacity(0.92))
                     }
                 }
-                .frame(width: 38, height: 34)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Import photo from library")
-
-            Spacer()
 
             // 2. Signature Dazz Cam Double Exposure (2× EXP) toggle with live Frame 1/2 ghost alignment
             minimalIconAction(
@@ -902,10 +903,9 @@ struct CameraScreen: View {
             ) {
                 viewModel.toggleDoubleExposure()
             }
+            .frame(maxWidth: .infinity)
             .opacity(viewModel.captureMediaMode == .video ? 0.35 : 1.0)
             .disabled(viewModel.captureMediaMode == .video)
-
-            Spacer()
 
             // 3. Contextual Primary Tool: Recipe Studio (Digital) or Film Stock (Analog)
             minimalIconAction(
@@ -920,8 +920,7 @@ struct CameraScreen: View {
                     viewModel.isFilmSelectorPresented = true
                 }
             }
-
-            Spacer()
+            .frame(maxWidth: .infinity)
 
             // 4. Self-Timer
             minimalIconAction(
@@ -932,8 +931,7 @@ struct CameraScreen: View {
             ) {
                 viewModel.cycleTimer()
             }
-
-            Spacer()
+            .frame(maxWidth: .infinity)
 
             // 5. Flash
             minimalIconAction(
@@ -943,9 +941,8 @@ struct CameraScreen: View {
             ) {
                 viewModel.cycleFlashMode()
             }
+            .frame(maxWidth: .infinity)
             .opacity(viewModel.selectedLens == .front ? 0.35 : 1.0)
-
-            Spacer()
 
             // 6. Flip Camera
             minimalIconAction(
@@ -955,8 +952,8 @@ struct CameraScreen: View {
             ) {
                 viewModel.toggleFrontRearCamera()
             }
+            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 6)
     }
 
     private func minimalIconAction(

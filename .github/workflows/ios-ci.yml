@@ -73,6 +73,9 @@ jobs:
             echo "================ COMPILER / TEST ERRORS ================"
             grep -n -E "(: error:|fatal error:|Test Case .* failed|Testing failed)" test.log | tail -n 100 || true
             echo "========================================================"
+            grep -E "(: error:|fatal error:|Test Case .* failed)" test.log | head -n 15 | while IFS= read -r err; do
+              echo "::error::$err"
+            done
             exit 1
           fi
 
@@ -93,6 +96,9 @@ jobs:
             echo "================ IPA BUILD ERRORS ================"
             grep -n -E "(: error:|fatal error:)" ipa-build.log | tail -n 100 || true
             echo "=================================================="
+            grep -E "(: error:|fatal error:)" ipa-build.log | head -n 15 | while IFS= read -r err; do
+              echo "::error::$err"
+            done
             exit 1
           fi
 
